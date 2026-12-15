@@ -1,0 +1,13 @@
+{
+  "name": "klynt",
+  "private": true,
+  "engines": { "node": ">=24.3 <25" },
+  "packageManager": "npm@11.11.0",
+  "workspaces": ["apps/*", "packages/*"],
+  "scripts": {
+    "dev:web": "npm run dev -w @klynt/web",
+    "dev:mobile": "npm run start -w @klynt/mobile",
+    "build": "npm run build -w @klynt/web",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  }
+}

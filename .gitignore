@@ -2,3 +2,21 @@
 .env
 .env.*
 !.env.example
+
+# JavaScript and Expo
+node_modules/
+.next/
+.expo/
+dist/
+out/
+next-env.d.ts
+*.tsbuildinfo
+npm-debug.log*
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
