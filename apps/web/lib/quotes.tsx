@@ -1,15 +1,21 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { Api } from "./api";
+import { notifyTradingChanged } from "./hooks";
+import { getStream, type StreamStatus } from "./stream";
 import type { Quote } from "./types";
 
 /**
  * One shared quote poller for the whole app. Components say which symbols they need with
  * `useQuotes([...])`; the provider fetches the union of all of them in a single request each
  * second, so a watchlist, a chart header and a positions table showing the same stock cost one
- * fetch, not three. Phase 1B swaps the timer for a WebSocket without changing this hook.
+ * fetch, not three.
+ *
+ * Prices arrive over the WebSocket stream (lib/stream.ts) while it's connected; the 1-second
+ * poll only runs while the stream is down, so the screen never goes stale. Components don't
+ * know or care which one delivered the price.
  */
 type Store = {
   quotes: Record<string, Quote>;
@@ -38,7 +44,33 @@ export function QuotesProvider({ children, intervalMs = 1000 }: { children: Reac
     [],
   );
 
+  const status = useStreamStatus();
+
+  // Start the tab's stream; fold pushed quotes in, and turn order events into an instant refresh.
   useEffect(() => {
+    const stream = getStream();
+    const offQuotes = stream.onQuotes((rows) =>
+      setQuotes((prev) => {
+        const next = { ...prev };
+        for (const q of rows) next[q.symbol] = q;
+        return next;
+      }),
+    );
+    const offEvents = stream.onEvents(() => notifyTradingChanged());
+    stream.start();
+    return () => {
+      offQuotes();
+      offEvents();
+      stream.stop();
+    };
+  }, []);
+
+  // Tell the stream which symbols are on screen whenever that set changes.
+  useEffect(() => getStream().setSymbols([...counts.current.keys()]), [version]);
+
+  // Fallback polling, only while the stream is down.
+  useEffect(() => {
+    if (status === "live") return;
     let stopped = false;
     async function load() {
       const symbols = [...counts.current.keys()];
@@ -61,7 +93,7 @@ export function QuotesProvider({ children, intervalMs = 1000 }: { children: Reac
       stopped = true;
       clearInterval(id);
     };
-  }, [intervalMs, version]);
+  }, [intervalMs, version, status]);
 
   return <QuotesContext.Provider value={{ quotes, subscribe }}>{children}</QuotesContext.Provider>;
 }
@@ -81,4 +113,10 @@ export function dayChange(q: Quote | undefined): { abs: number; pct: number } {
   const last = Number(q.last);
   const prev = Number(q.prev_close);
   return { abs: last - prev, pct: prev ? ((last - prev) / prev) * 100 : 0 };
+}
+
+/** Whether live prices are streaming ("live"), reconnecting, or down (polling instead). */
+export function useStreamStatus(): StreamStatus {
+  const stream = getStream();
+  return useSyncExternalStore(stream.subscribeStatus, stream.getStatus, () => "offline");
 }
