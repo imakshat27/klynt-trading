@@ -1,0 +1,35 @@
+name: Deploy
+
+# Deploys main to the production server after CI passes on it. Runs on a self-hosted runner
+# installed on that server, so GitHub never needs SSH access to it. Only safe because this
+# repository is private: never enable self-hosted runners for pull requests from forks.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:  # manual redeploy of main from the Actions tab
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false  # never interrupt a deploy halfway
+
+jobs:
+  deploy:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push')
+    runs-on: [self-hosted, Linux, ARM64, klynt-production]
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.VERSION }}
+      - run: scripts/deploy.sh "$VERSION"
