@@ -6,7 +6,7 @@ The simulated feed produces a seeded random walk. Its prices are NOT real market
 import random
 import threading
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Protocol
 
@@ -49,8 +49,19 @@ def _round_tick(value: Decimal, tick: Decimal) -> Decimal:
     return ((value / tick).quantize(Decimal("1"), rounding=ROUND_HALF_UP) * tick).quantize(tick)
 
 
+SUPPORTED_INTERVALS = (60, 300, 900, 3600)  # 1m, 5m, 15m, 1h
+HISTORY_MINUTES = 5 * 24 * 60  # five days of one-minute bars per symbol
+
+
 class SimulatedFeed:
-    """Thread-safe random-walk quote source with on-demand synthetic candle history."""
+    """Thread-safe random-walk quote source with a stable, growing candle history.
+
+    At start-up each symbol gets a deterministic five-day history of one-minute bars ending at
+    its starting price. Every tick then updates the current minute's bar (or opens a new one),
+    so past candles never change, as with a real feed. Longer intervals are aggregated from
+    the one-minute bars. History is stored as floats: it is display data, never used for
+    order pricing (quotes stay Decimal).
+    """
 
     def __init__(
         self,
@@ -60,21 +71,56 @@ class SimulatedFeed:
         tick_size: Decimal = Decimal("0.05"),
         volatility: float = 0.0015,
         spread_ticks: int = 1,
+        history_minutes: int = HISTORY_MINUTES,
     ) -> None:
         self._rng = random.Random(seed)
         self._tick = tick_size
         self._vol = volatility
         self._spread = tick_size * spread_ticks
         self._lock = threading.Lock()
-        self._base = dict(base_prices)
         self._quotes: dict[str, Quote] = {}
+        # symbol -> list of [minute_start_epoch, open, high, low, close, volume]
+        self._bars: dict[str, list[list[float]]] = {}
         now = utcnow()
         for symbol, price in base_prices.items():
             self._quotes[symbol] = self._make(symbol, price, now)
+            self._bars[symbol] = self._seed_history(symbol, float(price), now, history_minutes, seed)
 
     def _make(self, symbol: str, last: Decimal, ts: datetime) -> Quote:
         last = _round_tick(last, self._tick)
         return Quote(symbol, last, last - self._spread, last + self._spread, ts, simulated=True)
+
+    def _seed_history(
+        self, symbol: str, last: float, now: datetime, minutes: int, seed: int
+    ) -> list[list[float]]:
+        rng = random.Random(f"{seed}:{symbol}")
+        vol = self._vol * 2  # per-minute moves, a little livelier than per-tick ones
+        closes = [last]
+        for _ in range(minutes - 1):
+            closes.append(closes[-1] / (1 + rng.gauss(0, vol)))
+        closes.reverse()
+        current_minute = int(now.timestamp()) // 60 * 60
+        bars: list[list[float]] = []
+        prev = closes[0]
+        for i, close in enumerate(closes):
+            start = current_minute - 60 * (minutes - 1 - i)
+            wiggle = abs(rng.gauss(0, vol)) * close
+            high, low = max(prev, close) + wiggle, max(min(prev, close) - wiggle, float(self._tick))
+            bars.append([start, prev, high, low, close, float(rng.randint(200, 8000))])
+            prev = close
+        return bars
+
+    def _record(self, symbol: str, price: float, ts: datetime, volume: float) -> None:
+        bars = self._bars.setdefault(symbol, [])
+        minute = int(ts.timestamp()) // 60 * 60
+        if bars and bars[-1][0] == minute:
+            bar = bars[-1]
+            bar[2], bar[3], bar[4] = max(bar[2], price), min(bar[3], price), price
+            bar[5] += volume
+        elif not bars or minute > bars[-1][0]:
+            open_ = bars[-1][4] if bars else price
+            bars.append([minute, open_, max(open_, price), min(open_, price), price, volume])
+        # A timestamp older than the newest bar (test overrides) leaves history untouched.
 
     @property
     def symbols(self) -> list[str]:
@@ -89,6 +135,7 @@ class SimulatedFeed:
         with self._lock:
             quote = self._make(symbol, price, at or utcnow())
             self._quotes[symbol] = quote
+            self._record(symbol, float(quote.last), quote.timestamp, 0.0)
             return quote
 
     def tick(self) -> list[Quote]:
@@ -99,41 +146,34 @@ class SimulatedFeed:
                 step = Decimal(str(self._rng.gauss(0, self._vol)))
                 price = max(quote.last * (1 + step), self._tick)
                 self._quotes[symbol] = self._make(symbol, price, now)
+                self._record(symbol, float(self._quotes[symbol].last), now, float(self._rng.randint(5, 120)))
                 updated.append(self._quotes[symbol])
             return updated
 
     def get_candles(self, symbol: str, interval_seconds: int = 60, limit: int = 200) -> list[Candle]:
-        """Synthetic history ending at the current price; deterministic per symbol+interval."""
-        quote = self.get_quote(symbol)
-        if quote is None:
-            return []
-        rng = random.Random(f"{symbol}:{interval_seconds}")
-        vol = self._vol * (interval_seconds / 60) ** 0.5 * 4
-        closes = [float(quote.last)]
-        for _ in range(limit - 1):
-            closes.append(closes[-1] / (1 + rng.gauss(0, vol)))
-        closes.reverse()
-        end = quote.timestamp.replace(microsecond=0)
-        end -= timedelta(seconds=end.timestamp() % interval_seconds)
-        candles = []
-        prev_close = closes[0]
-        for i, close in enumerate(closes):
-            open_ = prev_close
-            wiggle = abs(rng.gauss(0, vol)) * close
-            high, low = max(open_, close) + wiggle, min(open_, close) - wiggle
-            candles.append(
-                Candle(
-                    symbol=symbol,
-                    start=end - timedelta(seconds=interval_seconds * (limit - 1 - i)),
-                    open=_round_tick(Decimal(str(open_)), self._tick),
-                    high=_round_tick(Decimal(str(high)), self._tick),
-                    low=_round_tick(Decimal(str(max(low, float(self._tick)))), self._tick),
-                    close=_round_tick(Decimal(str(close)), self._tick),
-                    volume=Decimal(rng.randint(1_000, 50_000)),
-                )
-            )
-            prev_close = close
-        return candles
+        """The newest `limit` candles of `interval_seconds`, aggregated from one-minute bars."""
+        if interval_seconds not in SUPPORTED_INTERVALS:
+            raise ValueError(f"Unsupported interval {interval_seconds}; use one of {SUPPORTED_INTERVALS}")
+        with self._lock:
+            bars = self._bars.get(symbol)
+            if not bars:
+                return []
+            per = interval_seconds // 60
+            # Enough one-minute bars to fill `limit` buckets (plus one partial bucket).
+            source = [list(b) for b in bars[-(limit + 1) * per:]]
+        buckets: list[list[float]] = []
+        for start, o, h, low, c, v in source:
+            bucket = int(start) // interval_seconds * interval_seconds
+            if buckets and buckets[-1][0] == bucket:
+                b = buckets[-1]
+                b[2], b[3], b[4], b[5] = max(b[2], h), min(b[3], low), c, b[5] + v
+            else:
+                buckets.append([bucket, o, h, low, c, v])
+        d = lambda x: _round_tick(Decimal(str(x)), self._tick)  # noqa: E731
+        return [
+            Candle(symbol, datetime.fromtimestamp(b[0], UTC), d(b[1]), d(b[2]), d(b[3]), d(b[4]), Decimal(int(b[5])))
+            for b in buckets[-limit:]
+        ]
 
 
 # Illustrative NSE universe for the paper market. Starting prices are arbitrary, not market data.
