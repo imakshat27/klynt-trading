@@ -5,10 +5,13 @@ import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { Api } from "@/lib/api";
+import { money } from "@/lib/format";
+import { useTradingPoll } from "@/lib/hooks";
 import { usePrefs } from "@/lib/prefs";
 import { useSession } from "@/lib/session";
 
 import { Logo } from "./logo";
+import { Pnl } from "./market";
 import { SymbolSearch } from "./symbol-search";
 import { Button, ConfirmDialog, cx, Menu, MenuItem, MenuLabel, Tag, useToast } from "./ui";
 
@@ -60,14 +63,15 @@ export function TopBar() {
         aria-hidden
         className={cx("h-1 w-full", mode === "paper" ? "bg-paper" : "bg-danger")}
       />
-      <header className="sticky top-0 z-30 border-b border-line-soft bg-bg/85 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-[1800px] items-center gap-4 px-4 lg:px-6">
+      <header className="sticky top-0 z-30 bg-bg/70 backdrop-blur-xl">
+        <div className="mx-auto flex h-16 max-w-[1800px] items-center gap-3 px-4 lg:px-6">
           <Link href="/overview" className="flex items-center gap-2.5 rounded-full pr-2" aria-label="Klynt overview">
             <Logo />
             <span className="text-lg font-bold tracking-tight">Klynt</span>
           </Link>
 
-          <nav aria-label="Main" className="hidden flex-1 items-center gap-1 overflow-x-auto md:flex">
+          {/* Navigation is a groove with the current page raised out of it. */}
+          <nav aria-label="Main" className="hidden items-center gap-0.5 overflow-x-auto rounded-full layer-well p-1 md:flex">
             {TABS.map((t) => {
               const active = pathname === t.href || pathname.startsWith(`${t.href}/`);
               return (
@@ -76,8 +80,8 @@ export function TopBar() {
                   href={t.href}
                   aria-current={active ? "page" : undefined}
                   className={cx(
-                    "rounded-full px-4 py-2 text-sm font-semibold transition-colors",
-                    active ? "bg-accent-soft text-accent-strong" : "text-muted hover:text-text",
+                    "rounded-full px-3.5 py-1.5 text-[0.8125rem] font-semibold whitespace-nowrap transition-colors",
+                    active ? "layer-lift text-text" : "text-muted hover:text-text",
                   )}
                 >
                   {t.label}
@@ -85,6 +89,8 @@ export function TopBar() {
               );
             })}
           </nav>
+
+          <AccountStrip />
 
           <div className="ml-auto flex items-center gap-2">
             <SymbolSearch
@@ -143,7 +149,7 @@ export function TopBar() {
               label="Account"
               trigger={({ open, toggle }) => (
                 <Button size="sm" tone="ghost" onClick={toggle} aria-expanded={open} className="max-w-48">
-                  <span className="grid size-6 place-items-center rounded-full bg-accent-soft text-xs font-bold text-accent-strong">
+                  <span className="grid size-6 place-items-center rounded-full layer-lift text-xs font-bold">
                     {me.email[0]?.toUpperCase()}
                   </span>
                   <span className="hidden truncate lg:inline">{me.email.split("@")[0]}</span>
@@ -210,5 +216,25 @@ export function TopBar() {
         Risk page.
       </ConfirmDialog>
     </>
+  );
+}
+
+/** Funds and today's P&L, visible from every screen, the two numbers a trader checks most. */
+function AccountStrip() {
+  const { data } = useTradingPoll(Api.portfolio, 3000);
+  if (!data) return null;
+  return (
+    <dl className="ml-2 flex items-center gap-4 text-[0.8125rem] max-xl:hidden">
+      <div className="flex items-baseline gap-1.5">
+        <dt className="text-faint">Funds</dt>
+        <dd className="font-semibold">{money(data.available_funds)}</dd>
+      </div>
+      <div className="flex items-baseline gap-1.5">
+        <dt className="text-faint">Today</dt>
+        <dd className="font-semibold">
+          <Pnl value={data.day_pnl} />
+        </dd>
+      </div>
+    </dl>
   );
 }
