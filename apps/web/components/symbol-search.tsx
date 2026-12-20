@@ -83,7 +83,7 @@ export function SymbolSearch({
 
   return (
     <div ref={box} className={cx("relative", className)}>
-      <div className="flex h-9 items-center gap-2 rounded-full bg-sunken px-3.5 focus-within:ring-2 focus-within:ring-accent">
+      <div className="flex h-9 items-center gap-2 rounded-full layer-well px-3.5 focus-within:shadow-[var(--shadow-well),0_0_0_1.5px_var(--text-faint)]">
         <svg viewBox="0 0 16 16" aria-hidden className="size-3.5 shrink-0 text-faint">
           <circle cx="7" cy="7" r="4.75" fill="none" stroke="currentColor" strokeWidth="1.6" />
           <path d="m10.5 10.5 3 3" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
@@ -119,7 +119,7 @@ export function SymbolSearch({
         <ul
           id={listId}
           role="listbox"
-          className="absolute top-full right-0 left-0 z-40 mt-2 rounded-2xl border border-line bg-raised p-1.5 shadow-[var(--shadow)]"
+          className="absolute top-full right-0 left-0 z-40 mt-2 rounded-2xl layer-float p-1.5"
         >
           {results.map((i, n) => (
             <li

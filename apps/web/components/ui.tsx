@@ -24,11 +24,11 @@ type Tone = "primary" | "buy" | "sell" | "ghost" | "outline" | "danger" | "dange
 type Size = "sm" | "md" | "lg";
 
 const toneClass: Record<Tone, string> = {
-  primary: "bg-accent text-accent-ink hover:bg-accent-strong",
-  buy: "bg-up text-[#06241a] hover:brightness-110",
-  sell: "bg-down text-[#2a070c] hover:brightness-110",
+  primary: "bg-accent text-accent-ink shadow-[inset_0_1px_0_#ffffff33,0_6px_16px_-8px_#00000080] hover:bg-accent-strong",
+  buy: "key-buy hover:brightness-105 active:translate-y-px",
+  sell: "key-sell hover:brightness-105 active:translate-y-px",
   ghost: "text-muted hover:text-text hover:bg-accent-soft",
-  outline: "border border-line text-text hover:border-accent hover:text-accent-strong",
+  outline: "layer-lift text-text hover:text-accent-strong",
   danger: "border border-danger/60 text-danger hover:bg-danger hover:text-white",
   "danger-solid": "bg-danger text-white hover:brightness-110",
 };
@@ -102,7 +102,7 @@ export function PillGroup<T extends string | number>({
     <div
       role="radiogroup"
       aria-label={label}
-      className={cx("inline-flex rounded-full bg-sunken p-1", className)}
+      className={cx("inline-flex rounded-full layer-well p-1", className)}
       onKeyDown={(e) => {
         if (e.key === "ArrowRight" || e.key === "ArrowDown") (e.preventDefault(), move(1));
         if (e.key === "ArrowLeft" || e.key === "ArrowUp") (e.preventDefault(), move(-1));
@@ -125,7 +125,7 @@ export function PillGroup<T extends string | number>({
               "flex-1 rounded-full font-semibold whitespace-nowrap transition-colors duration-150",
               size === "sm" ? "h-7 px-3 text-xs" : "h-8 px-4 text-[0.8125rem]",
               selected
-                ? (tones?.[String(o.value)] ?? "bg-raised text-text shadow-[var(--shadow)]")
+                ? (tones?.[String(o.value)] ?? "layer-lift text-text")
                 : "text-muted hover:text-text",
             )}
           >
@@ -153,7 +153,7 @@ export function Panel({
   bodyClassName?: string;
 }) {
   return (
-    <section className={cx("flex min-w-0 flex-col rounded-panel border border-line-soft bg-panel", className)}>
+    <section className={cx("flex min-w-0 flex-col rounded-panel layer-deck", className)}>
       {(title || actions) && (
         <header className="flex min-h-12 items-center justify-between gap-3 px-[var(--panel-pad)] pt-3">
           {title ? <h2 className="text-[0.95rem] font-semibold tracking-tight">{title}</h2> : <span />}
@@ -167,7 +167,7 @@ export function Panel({
 
 type TagTone = "neutral" | "up" | "down" | "accent" | "paper" | "danger";
 const tagTone: Record<TagTone, string> = {
-  neutral: "bg-sunken text-muted",
+  neutral: "bg-accent-soft text-muted",
   up: "bg-up-soft text-up",
   down: "bg-down-soft text-down",
   accent: "bg-accent-soft text-accent-strong",
@@ -196,8 +196,8 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
     return (
       <div
         className={cx(
-          "flex h-11 items-center gap-2 rounded-field border border-transparent bg-sunken px-3.5",
-          "focus-within:border-accent focus-within:bg-panel",
+          "flex h-11 items-center gap-2 rounded-field layer-well px-3.5",
+          "focus-within:shadow-[var(--shadow-well),0_0_0_1.5px_var(--text-faint)]",
           className,
         )}
       >
@@ -250,7 +250,7 @@ export function Menu({
           role="menu"
           aria-label={label}
           className={cx(
-            "absolute top-full z-40 mt-2 min-w-56 rounded-2xl border border-line bg-raised p-2 shadow-[var(--shadow)]",
+            "absolute top-full z-40 mt-2 min-w-56 rounded-2xl layer-float p-2",
             align === "end" ? "right-0" : "left-0",
           )}
         >
@@ -338,7 +338,7 @@ export function ConfirmDialog({
         e.preventDefault();
         onCancel();
       }}
-      className="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-3xl border border-line bg-raised p-6 text-text shadow-[var(--shadow)] backdrop:bg-black/50 backdrop:backdrop-blur-[2px]"
+      className="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-3xl layer-float p-6 text-text backdrop:bg-black/45 backdrop:backdrop-blur-[3px]"
     >
       <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
       <div className="mt-2 text-sm leading-relaxed text-muted">{children}</div>
@@ -369,7 +369,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const bar: Record<Toast["tone"], string> = {
     up: "bg-up",
     down: "bg-down",
-    neutral: "bg-accent",
+    neutral: "bg-muted",
     danger: "bg-danger",
   };
   return (
@@ -379,7 +379,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         {toasts.map((t) => (
           <div
             key={t.id}
-            className="pointer-events-auto flex gap-3 overflow-hidden rounded-2xl border border-line bg-raised p-3.5 pr-4 shadow-[var(--shadow)] animate-in fade-in slide-in-from-bottom-2"
+            className="pointer-events-auto flex gap-3 overflow-hidden rounded-2xl layer-float p-3.5 pr-4 animate-in fade-in slide-in-from-bottom-2"
           >
             <span aria-hidden className={cx("w-1 shrink-0 rounded-full", bar[t.tone])} />
             <div className="min-w-0">

@@ -68,7 +68,7 @@ export function SignIn() {
   return (
     <form
       onSubmit={submit}
-      className="flex flex-col gap-4 rounded-3xl border border-line-soft bg-panel p-6 shadow-[var(--shadow)] sm:p-7"
+      className="flex flex-col gap-4 rounded-3xl layer-float p-6 sm:p-7"
     >
       <div>
         <h2 className="text-lg font-semibold tracking-tight">{setup ? "Create the admin account" : "Sign in"}</h2>
