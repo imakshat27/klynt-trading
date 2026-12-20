@@ -50,12 +50,21 @@ def current_user(
     unauthorized = HTTPException(
         status.HTTP_401_UNAUTHORIZED, "Not authenticated", headers={"WWW-Authenticate": "Bearer"}
     )
-    if not token:
+    principal = principal_for_token(session, token)
+    if principal is None:
         raise unauthorized
+    return principal
+
+
+def principal_for_token(session: Session, token: str | None) -> Principal | None:
+    """The signed-in user for a session token, or None if it's missing, revoked or expired.
+    Shared by HTTP requests and the WebSocket stream."""
+    if not token:
+        return None
     row = session.query(AuthSession).filter_by(token_hash=hash_token(token)).first()
     if row is None or row.revoked_at is not None or row.expires_at <= utcnow():
-        raise unauthorized
+        return None
     user = session.get(User, row.user_id)
     if user is None:
-        raise unauthorized
+        return None
     return Principal(user.id, user.workspace_id, user.email, user.is_admin, row.id)
