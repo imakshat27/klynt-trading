@@ -73,7 +73,7 @@ class SimulatedFeed:
         *,
         seed: int = 7,
         tick_size: Decimal = Decimal("0.05"),
-        volatility: float = 0.0015,
+        volatility: float = 0.0001,
         spread_ticks: int = 1,
         history_minutes: int = HISTORY_MINUTES,
     ) -> None:
@@ -98,7 +98,8 @@ class SimulatedFeed:
         self, symbol: str, last: float, now: datetime, minutes: int, seed: int
     ) -> list[list[float]]:
         rng = random.Random(f"{seed}:{symbol}")
-        vol = self._vol * 2  # per-minute moves, a little livelier than per-tick ones
+        # Per-minute moves sized so a day's drift is a few percent, like a large-cap stock.
+        vol = self._vol * 6
         closes = [last]
         for _ in range(minutes - 1):
             closes.append(closes[-1] / (1 + rng.gauss(0, vol)))
