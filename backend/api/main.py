@@ -1,4 +1,6 @@
+import asyncio
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
@@ -12,45 +14,87 @@ from redis.exceptions import RedisError
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from backend.api.routes import router
 from backend.core.config import settings
-from backend.core.database import engine
+from backend.core.database import SessionLocal, engine, session_scope
+from backend.core.runtime import Runtime
+from backend.events.outbox import publish_pending
+from backend.execution.service import ExecutionService
 
 logger = logging.getLogger(__name__)
-app = FastAPI(
-    title="Klynt API",
-    version="0.0.0",
-    docs_url="/api/docs",
-    redoc_url="/api/redoc",
-    openapi_url="/api/openapi.json",
-)
 
-redis = Redis.from_url(
-    settings.redis_url, socket_connect_timeout=2, socket_timeout=2
-)
+redis = Redis.from_url(settings.redis_url, socket_connect_timeout=2, socket_timeout=2)
 
 
-@app.get("/api/health")
-def health() -> dict[str, str]:
-    return {"status": "ok"}
+def market_cycle(runtime: Runtime) -> None:
+    """One tick of the in-process paper market: move prices, match resting paper orders,
+    reconcile the OMS with the paper broker, then relay outbox events."""
+    runtime.feed.tick()
+    service = ExecutionService(runtime)
+    for conn, broker in runtime.paper_brokers():
+        if broker.match_open_orders():
+            service.reconcile(conn.workspace_id, conn.id)
+    with session_scope(runtime.session_factory) as s:
+        # Phase 0 relay just logs; WebSockets and notification workers subscribe in Phase 1/2.
+        publish_pending(s, lambda env: logger.info("event %s %s", env["event_type"], env["event_id"]))
 
 
-@app.get("/api/ready")
-def ready() -> dict[str, str]:
-    try:
-        with engine.connect() as connection:
-            connection.execute(text("SELECT 1"))
-        redis.ping()
-    except (SQLAlchemyError, RedisError):
-        logger.warning("A readiness dependency is unavailable")
-        raise HTTPException(status_code=503, detail="Dependencies unavailable") from None
-    return {"status": "ready"}
+async def _market_loop(runtime: Runtime) -> None:
+    while True:
+        try:
+            await asyncio.to_thread(market_cycle, runtime)
+            runtime.loop_status = "running"
+        except Exception:  # keep the loop alive; health endpoint reports the failure
+            runtime.loop_status = "degraded"
+            logger.exception("Market loop cycle failed")
+        await asyncio.sleep(settings.market_tick_seconds)
 
 
-Instrumentator().instrument(app).expose(app, include_in_schema=False)
+def create_app(runtime: Runtime | None = None, *, run_market_loop: bool | None = None) -> FastAPI:
+    run_loop = settings.simulated_market if run_market_loop is None else run_market_loop
 
-if settings.otlp_traces_endpoint:
-    provider = TracerProvider(resource=Resource.create({"service.name": "klynt-api"}))
-    provider.add_span_processor(
-        BatchSpanProcessor(OTLPSpanExporter(endpoint=settings.otlp_traces_endpoint))
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        app.state.runtime = runtime or Runtime(SessionLocal)
+        task = asyncio.create_task(_market_loop(app.state.runtime)) if run_loop else None
+        yield
+        if task:
+            task.cancel()
+
+    app = FastAPI(
+        title="Klynt API",
+        version="0.1.0",
+        docs_url="/api/docs",
+        redoc_url="/api/redoc",
+        openapi_url="/api/openapi.json",
+        lifespan=lifespan,
     )
-    FastAPIInstrumentor.instrument_app(app, tracer_provider=provider)
+    # Register routes flat rather than via include_router: FastAPI >=0.16x wraps included
+    # routers in an object prometheus-fastapi-instrumentator 7.1 cannot read (no `.path`).
+    app.router.routes.extend(router.routes)
+
+    @app.get("/api/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/api/ready")
+    def ready() -> dict[str, str]:
+        try:
+            with engine.connect() as connection:
+                connection.execute(text("SELECT 1"))
+            redis.ping()
+        except (SQLAlchemyError, RedisError):
+            logger.warning("A readiness dependency is unavailable")
+            raise HTTPException(status_code=503, detail="Dependencies unavailable") from None
+        return {"status": "ready"}
+
+    Instrumentator().instrument(app).expose(app, include_in_schema=False)
+
+    if settings.otlp_traces_endpoint:
+        provider = TracerProvider(resource=Resource.create({"service.name": "klynt-api"}))
+        provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(endpoint=settings.otlp_traces_endpoint)))
+        FastAPIInstrumentor.instrument_app(app, tracer_provider=provider)
+    return app
+
+
+app = create_app()
