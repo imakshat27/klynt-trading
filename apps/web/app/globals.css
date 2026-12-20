@@ -14,43 +14,10 @@
  * "lift" is a small raised part inside a well, e.g. the selected pill.
  *
  * Colour is reserved for meaning: green/red for money, amber for paper, red for risk.
- * Everything else is ink on graphite (dark) or ink on paper-white (light).
+ * Everything else is ink on paper-white (light, the default) or ink on graphite (dark).
+ * Light comes first so :root falls back to it; dark is declared after so it wins when set.
  */
 :root,
-[data-theme="dark"] {
-  color-scheme: dark;
-  --bg: #0b0d11;
-  --floor-light: #1a1e27;
-  --floor-dot: #ffffff09;
-  --bg-sunken: #0d0f13;
-  --panel: #15181e;
-  --panel-top: #1a1d24;
-  --panel-raised: #20242c;
-  --line: #2a2f39;
-  --line-soft: #1f232b;
-  --text: #eceef2;
-  --text-muted: #9198a7;
-  --text-faint: #5e6574;
-  --accent: #eceef2;
-  --accent-strong: #ffffff;
-  --accent-ink: #0b0d11;
-  --accent-soft: #ffffff10;
-  --up: #2fd4a0;
-  --up-soft: #2fd4a01c;
-  --up-ink: #03251a;
-  --down: #ff5f6d;
-  --down-soft: #ff5f6d1c;
-  --down-ink: #2e0509;
-  --paper: #f2b14c;
-  --paper-soft: #f2b14c1c;
-  --danger: #ff4d5e;
-  --shadow-deck: inset 0 1px 0 #ffffff0d, 0 0 0 1px #000000b3, 0 18px 40px -20px #000000;
-  --shadow-float: inset 0 1px 0 #ffffff14, 0 0 0 1px #000000cc, 0 28px 64px -16px #000000f2;
-  --shadow-lift: inset 0 1px 0 #ffffff1a, 0 0 0 1px #00000099, 0 2px 6px -1px #000000b3;
-  --shadow-well: inset 0 1px 3px #000000b3, inset 0 0 0 1px #ffffff06, 0 1px 0 #ffffff08;
-  --shadow: var(--shadow-float);
-}
-
 [data-theme="light"] {
   color-scheme: light;
   --bg: #e6e8ec;
@@ -82,6 +49,40 @@
   --shadow-float: inset 0 1px 0 #ffffff, 0 0 0 1px #0f172a17, 0 28px 60px -18px #0f172a59, 0 6px 14px -6px #0f172a1f;
   --shadow-lift: inset 0 1px 0 #ffffff, 0 0 0 1px #0f172a14, 0 1px 2px #0f172a24, 0 3px 8px -3px #0f172a24;
   --shadow-well: inset 0 1px 2px #0f172a17, inset 0 0 0 1px #0f172a0d, 0 1px 0 #ffffff;
+  --shadow: var(--shadow-float);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0b0d11;
+  --floor-light: #1a1e27;
+  --floor-dot: #ffffff09;
+  --bg-sunken: #0d0f13;
+  --panel: #15181e;
+  --panel-top: #1a1d24;
+  --panel-raised: #20242c;
+  --line: #2a2f39;
+  --line-soft: #1f232b;
+  --text: #eceef2;
+  --text-muted: #9198a7;
+  --text-faint: #5e6574;
+  --accent: #eceef2;
+  --accent-strong: #ffffff;
+  --accent-ink: #0b0d11;
+  --accent-soft: #ffffff10;
+  --up: #2fd4a0;
+  --up-soft: #2fd4a01c;
+  --up-ink: #03251a;
+  --down: #ff5f6d;
+  --down-soft: #ff5f6d1c;
+  --down-ink: #2e0509;
+  --paper: #f2b14c;
+  --paper-soft: #f2b14c1c;
+  --danger: #ff4d5e;
+  --shadow-deck: inset 0 1px 0 #ffffff0d, 0 0 0 1px #000000b3, 0 18px 40px -20px #000000;
+  --shadow-float: inset 0 1px 0 #ffffff14, 0 0 0 1px #000000cc, 0 28px 64px -16px #000000f2;
+  --shadow-lift: inset 0 1px 0 #ffffff1a, 0 0 0 1px #00000099, 0 2px 6px -1px #000000b3;
+  --shadow-well: inset 0 1px 3px #000000b3, inset 0 0 0 1px #ffffff06, 0 1px 0 #ffffff08;
   --shadow: var(--shadow-float);
 }
 

@@ -26,7 +26,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     // Theme and density are set before first paint by the inline script, so the server
     // markup can't know them; suppress the expected attribute mismatch on <html> only.
-    <html lang="en-IN" data-theme="dark" data-density="comfortable" className={ui.variable} suppressHydrationWarning>
+    <html lang="en-IN" data-theme="light" data-density="comfortable" className={ui.variable} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: PREFS_BOOTSTRAP }} />
       </head>

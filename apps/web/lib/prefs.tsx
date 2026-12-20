@@ -17,12 +17,12 @@ type Prefs = {
 const PrefsContext = createContext<Prefs | null>(null);
 
 export function PrefsProvider({ children }: { children: ReactNode }) {
-  const [theme, setThemeState] = useState<Theme>("dark");
+  const [theme, setThemeState] = useState<Theme>("light");
   const [density, setDensityState] = useState<Density>("comfortable");
 
   useEffect(() => {
     const d = document.documentElement.dataset;
-    setThemeState(d.theme === "light" ? "light" : "dark");
+    setThemeState(d.theme === "dark" ? "dark" : "light");
     setDensityState(d.density === "compact" ? "compact" : "comfortable");
   }, []);
 
