@@ -1,11 +1,17 @@
 name: CI
 
+# Runs on every pull request, and on main after a merge (a passing main run triggers Deploy).
 on:
-  push:
   pull_request:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   javascript:
@@ -29,6 +35,33 @@ jobs:
       - run: uv run --locked ruff check .
       - run: uv run --locked pytest
 
+  migrations:
+    # Unit tests use SQLite; this proves the migrations run on the production database engine
+    # and that they match the ORM models exactly.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: klynt
+          POSTGRES_USER: klynt
+          POSTGRES_PASSWORD: klynt-ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U klynt" --health-interval 3s --health-timeout 3s --health-retries 20
+    env:
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PORT: "5432"
+      POSTGRES_PASSWORD: klynt-ci
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --locked
+      - run: uv run --locked alembic upgrade head
+      - run: uv run --locked alembic check
+      - run: uv run --locked alembic downgrade base
+      - run: uv run --locked alembic upgrade head
+
   compose:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -36,6 +69,10 @@ jobs:
       - uses: actions/checkout@v6
       - run: cp .env.example .env
       - run: docker compose --profile monitoring config --quiet
+      - name: Validate production overrides
+        run: |
+          printf 'POSTGRES_PASSWORD=x\nKLYNT_SECRET_KEY=x\nKLYNT_SETUP_TOKEN=x\nKLYNT_SITE_ADDRESS=klynt.example.com\n' > prod.env
+          KLYNT_VERSION=ci docker compose --env-file prod.env -f docker-compose.yml -f docker-compose.prod.yml config --quiet
       - run: docker compose up --build --wait --wait-timeout 120
       - run: scripts/smoke.sh
       - if: failure()
