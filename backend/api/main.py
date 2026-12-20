@@ -20,6 +20,8 @@ from backend.core.database import SessionLocal, engine, session_scope
 from backend.core.runtime import Runtime
 from backend.events.outbox import publish_pending
 from backend.execution.service import ExecutionService
+from backend.streaming.routes import quote_payload
+from backend.streaming.routes import router as stream_router
 
 logger = logging.getLogger(__name__)
 
@@ -29,14 +31,23 @@ redis = Redis.from_url(settings.redis_url, socket_connect_timeout=2, socket_time
 def market_cycle(runtime: Runtime) -> None:
     """One tick of the in-process paper market: move prices, match resting paper orders,
     reconcile the OMS with the paper broker, then relay outbox events."""
-    runtime.feed.tick()
+    updated = runtime.feed.tick()
+    if runtime.hub.connections:
+        # get_quote adds prev_close, so streamed quotes match GET /market/quotes exactly.
+        quotes = (runtime.feed.get_quote(q.symbol) for q in updated)
+        runtime.hub.publish_quotes([quote_payload(q) for q in quotes if q is not None])
     service = ExecutionService(runtime)
     for conn, broker in runtime.paper_brokers():
         if broker.match_open_orders():
             service.reconcile(conn.workspace_id, conn.id)
     with session_scope(runtime.session_factory) as s:
-        # Phase 0 relay just logs; WebSockets and notification workers subscribe in Phase 1/2.
-        publish_pending(s, lambda env: logger.info("event %s %s", env["event_type"], env["event_id"]))
+        # Relay committed events: browsers of that workspace hear about fills straight away.
+        # Notification workers (Telegram) subscribe here in Phase 2.
+        def deliver(env: dict) -> None:
+            logger.info("event %s %s", env["event_type"], env["event_id"])
+            runtime.hub.publish_event(env)
+
+        publish_pending(s, deliver)
 
 
 async def _market_loop(runtime: Runtime) -> None:
@@ -56,6 +67,7 @@ def create_app(runtime: Runtime | None = None, *, run_market_loop: bool | None =
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.runtime = runtime or Runtime(SessionLocal)
+        app.state.runtime.hub.bind(asyncio.get_running_loop())
         task = asyncio.create_task(_market_loop(app.state.runtime)) if run_loop else None
         yield
         if task:
@@ -72,6 +84,7 @@ def create_app(runtime: Runtime | None = None, *, run_market_loop: bool | None =
     # Register routes flat rather than via include_router: FastAPI >=0.16x wraps included
     # routers in an object prometheus-fastapi-instrumentator 7.1 cannot read (no `.path`).
     app.router.routes.extend(router.routes)
+    app.router.routes.extend(stream_router.routes)
 
     @app.get("/api/health")
     def health() -> dict[str, str]:

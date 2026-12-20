@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     # Runs the simulated market feed and paper-broker matching loop inside the API process.
     simulated_market: bool = True
     market_tick_seconds: float = 1.0
+    # Extra page origins allowed to open the live stream, e.g. ["http://localhost:3000"] when the
+    # web dev server and API run on different ports. Same-host pages are always allowed.
+    stream_allowed_origins: list[str] = []
 
     @property
     def database_url(self) -> URL:
