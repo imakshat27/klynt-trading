@@ -1,5 +1,18 @@
-:8080 {
+# KLYNT_SITE_ADDRESS decides how Caddy serves Klynt:
+#   unset (default) -> plain HTTP on :8080, for local development and CI
+#   a domain name   -> HTTPS on 443 with an automatically renewed Let's Encrypt certificate,
+#                      plus an HTTP->HTTPS redirect on 80
+{$KLYNT_SITE_ADDRESS::8080} {
     encode zstd gzip
+
+    header {
+        # Browsers ignore HSTS on plain HTTP, so this is safe in development too.
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        -Server
+    }
 
     handle /api/* {
         reverse_proxy api:8000
