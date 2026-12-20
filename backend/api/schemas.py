@@ -36,6 +36,7 @@ class SetupRequest(BaseModel):
     password: Annotated[str, Field(min_length=10, max_length=256)]
     workspace_name: Annotated[str, Field(min_length=1, max_length=120)] = "My workspace"
     paper_starting_cash: PositiveDecimal = Decimal("1000000")
+    setup_token: Annotated[str, Field(max_length=256)] | None = None
 
 
 class LoginRequest(BaseModel):

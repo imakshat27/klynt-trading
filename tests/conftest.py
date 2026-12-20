@@ -66,7 +66,9 @@ def client(runtime):
     from fastapi.testclient import TestClient
 
     from backend.api.main import create_app
+    from backend.api.routes import login_throttle
 
+    login_throttle.reset_all()
     app = create_app(runtime, run_market_loop=False)
     with TestClient(app) as c:
         yield c

@@ -1,8 +1,9 @@
 """REST API v1 (PRD 21.1) for Phase 0/1: setup, auth, market, orders, portfolio, risk, audit."""
 
+import hmac
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
@@ -15,6 +16,7 @@ from backend.api.deps import (
     get_session,
 )
 from backend.audit.log import audit, verify_chain
+from backend.auth.ratelimit import LoginThrottle
 from backend.auth.security import (
     DUMMY_HASH,
     hash_password,
@@ -51,6 +53,7 @@ from backend.market_data.feed import DEMO_INSTRUMENTS
 from backend.portfolio.service import valuate
 
 router = APIRouter(prefix="/api/v1")
+login_throttle = LoginThrottle(settings.login_max_failures, settings.login_window_seconds)
 
 
 def _order_error(exc: OrderError) -> HTTPException:
@@ -83,7 +86,13 @@ def setup(
     session: Session = Depends(get_session),
     runtime: Runtime = Depends(get_runtime),
 ) -> S.TokenResponse:
-    """First-run wizard backend (AUTH-01/03/04): admin, workspace, paper account, instruments."""
+    """First-run wizard backend (AUTH-01/03/04): admin, workspace, paper account, instruments.
+
+    When KLYNT_SETUP_TOKEN is set (required for any internet-facing deployment), the request
+    must carry it, so whoever reaches a fresh instance first cannot claim it."""
+    expected = settings.klynt_setup_token.get_secret_value() if settings.klynt_setup_token else None
+    if expected and not hmac.compare_digest((body.setup_token or "").encode(), expected.encode()):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "A valid setup token is required")
     if session.scalar(select(func.count()).select_from(User)):
         raise HTTPException(status.HTTP_409_CONFLICT, "Setup has already been completed")
     ws = Workspace(name=body.workspace_name)
@@ -108,11 +117,20 @@ def setup(
 
 
 @router.post("/auth/login", tags=["auth"])
-def login(body: S.LoginRequest, response: Response, session: Session = Depends(get_session)) -> S.TokenResponse:
-    user = session.scalars(select(User).where(User.email == body.email.lower())).first()
+def login(body: S.LoginRequest, request: Request, response: Response,
+          session: Session = Depends(get_session)) -> S.TokenResponse:
+    email = body.email.lower()
+    keys = (f"ip:{request.client.host if request.client else 'unknown'}", f"email:{email}")
+    wait = login_throttle.retry_after(*keys)
+    if wait:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many failed logins; try again later",
+                            headers={"Retry-After": str(wait)})
+    user = session.scalars(select(User).where(User.email == email)).first()
     ok = verify_password(body.password, user.password_hash if user else DUMMY_HASH)
     if not (user and ok):
+        login_throttle.record_failure(*keys)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid email or password")
+    login_throttle.reset(f"email:{email}")
     audit(session, workspace_id=user.workspace_id, actor_type=ActorType.USER, actor_id=user.id, action="auth.login")
     return _issue_session(session, user, response)
 

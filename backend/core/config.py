@@ -22,6 +22,10 @@ class Settings(BaseSettings):
     session_ttl_hours: int = 24 * 7
     # Set true whenever Klynt is served over HTTPS so the session cookie is never sent over HTTP.
     cookie_secure: bool = False
+    # Required to complete first-run setup when set. Always set it on an internet-facing server.
+    klynt_setup_token: SecretStr | None = None
+    login_max_failures: int = 5
+    login_window_seconds: int = 900
     # Runs the simulated market feed and paper-broker matching loop inside the API process.
     simulated_market: bool = True
     market_tick_seconds: float = 1.0
