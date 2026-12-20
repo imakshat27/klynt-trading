@@ -47,6 +47,17 @@ Point an MCP client at the shown command with this repo as its working directory
 
 To start metrics and tracing locally, set `OTLP_TRACES_ENDPOINT=http://otel:4318/v1/traces` in `.env`, then run `docker compose --profile monitoring up -d --build --wait`. Grafana runs at [localhost:3001](http://localhost:3001) with the provisioned Prometheus data source. The OpenTelemetry collector writes received traces to its container logs.
 
+## What works today (Phase 0)
+
+Paper trading only; no real orders can be placed. After `docker compose up`, open the API docs and call `POST /api/v1/setup` once to create the admin account and a paper account.
+
+- **Order path:** every order passes the risk engine (`backend/risk`) and the central execution service (`backend/execution`). Broker calls use idempotent client order IDs; a timed-out submission is looked up at the broker and never blindly resent.
+- **Paper broker:** simulated fills against a simulated random-walk price feed (`backend/brokers/paper`, `backend/market_data`). These prices are not market data.
+- **Safety:** emergency stop, daily loss limit, stale-quote and fat-finger checks, duplicate detection, a hash-chained audit log and a transactional event outbox.
+- **API:** setup, login and sessions, instruments, quotes, candles, watchlists, orders, positions, portfolio, risk policy and audit.
+
+`uv run pytest` runs the unit, integration and PRD 27.2 acceptance tests.
+
 ## Repository layout
 
 | Path | Contents |
