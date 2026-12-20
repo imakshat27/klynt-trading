@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { Api } from "@/lib/api";
+import { useIntraday } from "@/lib/intraday";
 import { fmtPct } from "@/lib/format";
 import { dayChange, useQuotes } from "@/lib/quotes";
 import type { Watchlist } from "@/lib/types";
@@ -43,6 +44,25 @@ export function useWatchlist() {
   return { list, save };
 }
 
+/** A tiny line of today's closes, coloured by the day's direction. */
+export function Sparkline({ symbol, last, trend, width = 64 }: { symbol: string; last?: string; trend: number; width?: number }) {
+  const candles = useIntraday(symbol);
+  const points = candles?.map((c) => Number(c.close)) ?? [];
+  if (last && points.length) points.push(Number(last));
+  if (points.length < 2) return <span className="block h-6" style={{ width }} aria-hidden />;
+  const min = Math.min(...points);
+  const max = Math.max(...points);
+  const span = max - min || 1;
+  const d = points
+    .map((v, i) => `${i ? "L" : "M"}${((i / (points.length - 1)) * width).toFixed(1)},${(22 - ((v - min) / span) * 20).toFixed(1)}`)
+    .join(" ");
+  return (
+    <svg viewBox={`0 0 ${width} 24`} style={{ width }} className="h-6 shrink-0 overflow-visible" aria-hidden>
+      <path d={d} fill="none" strokeWidth={1.4} strokeLinejoin="round" className={trend < 0 ? "stroke-down" : "stroke-up"} />
+    </svg>
+  );
+}
+
 export function WatchlistPanel({
   selected,
   onSelect,
@@ -53,10 +73,21 @@ export function WatchlistPanel({
   const { list, save } = useWatchlist();
   const symbols = list?.symbols ?? [];
   const quotes = useQuotes(symbols);
+  const rows = useRef<(HTMLButtonElement | null)[]>([]);
+
+  // Arrow keys walk the list and open each stock, the way Kite's marketwatch does.
+  function onKeyDown(e: KeyboardEvent<HTMLUListElement>) {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    const i = symbols.indexOf(selected);
+    const next = (i + (e.key === "ArrowDown" ? 1 : -1) + symbols.length) % symbols.length;
+    onSelect(symbols[next]);
+    rows.current[next]?.focus();
+  }
 
   return (
     <div className="flex h-full flex-col">
-      <div className="px-3 pt-3 pb-2">
+      <div className="px-3 pt-1 pb-2">
         <SymbolSearch
           placeholder="Add a stock"
           exclude={symbols}
@@ -66,31 +97,37 @@ export function WatchlistPanel({
           }}
         />
       </div>
-      <ul className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2" aria-label={list?.name ?? "Watchlist"}>
+      <ul onKeyDown={onKeyDown} className="min-h-0 flex-1 overflow-y-auto px-2 pb-2" aria-label={list?.name ?? "Watchlist"}>
         {list === null
-          ? Array.from({ length: 6 }, (_, i) => <li key={i} className="mx-1.5 my-1 h-10 animate-pulse rounded-full bg-sunken/60" />)
+          ? Array.from({ length: 6 }, (_, i) => <li key={i} className="my-1 h-12 animate-pulse rounded-2xl bg-accent-soft" />)
           : null}
-        {symbols.map((s) => {
+        {symbols.map((s, n) => {
           const q = quotes[s];
           const ch = dayChange(q);
           const active = s === selected;
           return (
             <li key={s} className="group relative">
               <button
+                ref={(el) => {
+                  rows.current[n] = el;
+                }}
                 type="button"
                 onClick={() => onSelect(s)}
                 aria-current={active || undefined}
                 className={cx(
-                  "flex w-full items-center justify-between gap-2 rounded-full px-3.5 py-[calc(var(--row-y)+0.05rem)] text-left text-[length:var(--text-row)]",
-                  active ? "bg-accent-soft" : "hover:bg-sunken",
+                  "flex w-full items-center gap-3 rounded-2xl px-3 py-[calc(var(--row-y)-0.1rem)] text-left text-[length:var(--text-row)] transition-colors",
+                  active ? "layer-lift" : "hover:bg-accent-soft",
                 )}
               >
-                <span className={cx("font-semibold", active && "text-accent-strong")}>{s}</span>
-                <span className="flex items-baseline gap-2.5 group-hover:opacity-0 group-focus-within:opacity-0">
-                  <span className={cx("text-xs", ch.abs > 0 ? "text-up" : ch.abs < 0 ? "text-down" : "text-faint")}>
+                <span className="min-w-0 flex-1 truncate font-semibold">{s}</span>
+                <span className="max-xl:hidden group-hover:opacity-0 group-focus-within:opacity-0">
+                  <Sparkline symbol={s} last={q?.last} trend={ch.abs} />
+                </span>
+                <span className="flex flex-col items-end leading-tight group-hover:opacity-0 group-focus-within:opacity-0">
+                  <LivePrice value={q?.last} className="font-medium" />
+                  <span className={cx("text-[0.7rem]", ch.abs > 0 ? "text-up" : ch.abs < 0 ? "text-down" : "text-faint")}>
                     {q ? fmtPct(ch.pct) : ""}
                   </span>
-                  <LivePrice value={q?.last} className="min-w-[4.5rem] text-right" />
                 </span>
               </button>
               <button
