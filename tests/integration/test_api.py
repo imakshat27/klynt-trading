@@ -73,3 +73,11 @@ def test_candles(authed):
     candles = authed.get("/api/v1/market/candles", params={"symbol": "RELIANCE", "interval": 300, "limit": 50}).json()
     assert len(candles) == 50
     assert all(float(c["low"]) <= float(c["close"]) <= float(c["high"]) for c in candles)
+
+
+def test_batch_quotes_and_candle_intervals(authed):
+    quotes = authed.get("/api/v1/market/quotes", params={"symbols": "infy, TCS,NOPE,INFY"}).json()
+    assert [q["symbol"] for q in quotes] == ["INFY", "TCS"]
+    assert authed.get("/api/v1/market/candles", params={"symbol": "INFY", "interval": 120}).status_code == 422
+    hourly = authed.get("/api/v1/market/candles", params={"symbol": "INFY", "interval": 3600, "limit": 24}).json()
+    assert len(hourly) == 24

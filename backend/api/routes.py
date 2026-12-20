@@ -49,7 +49,7 @@ from backend.execution.service import (
     default_connection,
     get_policy,
 )
-from backend.market_data.feed import DEMO_INSTRUMENTS
+from backend.market_data.feed import DEMO_INSTRUMENTS, SUPPORTED_INTERVALS
 from backend.portfolio.service import valuate
 
 router = APIRouter(prefix="/api/v1")
@@ -164,6 +164,18 @@ def search_instruments(
     return [S.InstrumentOut.model_validate(i) for i in session.scalars(stmt)]
 
 
+@router.get("/market/quotes", tags=["market"])
+def quotes(
+    symbols: str = Query(..., max_length=2000, description="Comma-separated symbols, e.g. INFY,TCS"),
+    _: Principal = Depends(current_user),
+    runtime: Runtime = Depends(get_runtime),
+) -> list[S.QuoteOut]:
+    """Quotes for several symbols in one request (watchlists). Unknown symbols are skipped."""
+    wanted = list(dict.fromkeys(s.strip().upper() for s in symbols.split(",") if s.strip()))[:100]
+    found = (runtime.feed.get_quote(s) for s in wanted)
+    return [S.QuoteOut.model_validate(q, from_attributes=True) for q in found if q is not None]
+
+
 @router.get("/market/quotes/{symbol}", tags=["market"])
 def quote(symbol: str, _: Principal = Depends(current_user), runtime: Runtime = Depends(get_runtime)) -> S.QuoteOut:
     q = runtime.feed.get_quote(symbol.upper())
@@ -175,11 +187,13 @@ def quote(symbol: str, _: Principal = Depends(current_user), runtime: Runtime = 
 @router.get("/market/candles", tags=["market"])
 def candles(
     symbol: str,
-    interval: int = Query(60, description="Seconds per candle", ge=60, le=86400),
+    interval: int = Query(60, description="Seconds per candle: 60, 300, 900 or 3600"),
     limit: int = Query(200, ge=1, le=1000),
     _: Principal = Depends(current_user),
     runtime: Runtime = Depends(get_runtime),
 ) -> list[S.CandleOut]:
+    if interval not in SUPPORTED_INTERVALS:
+        raise HTTPException(422, f"interval must be one of {', '.join(map(str, SUPPORTED_INTERVALS))}")
     rows = runtime.feed.get_candles(symbol.upper(), interval, limit)
     if not rows:
         raise HTTPException(404, "No data for symbol")
