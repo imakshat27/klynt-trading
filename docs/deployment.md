@@ -158,29 +158,59 @@ What each value does:
 
 ## 5. Install the GitHub Actions runner
 
-On GitHub, open the repository → **Settings → Actions → Runners → New self-hosted runner**,
-then choose **Linux** and **ARM64**. GitHub shows download and configure commands containing
-a short-lived registration token. Run them **as the deploy user**:
+The runner is a small program from GitHub that waits for deploy jobs. It has two parts:
+**download** it, then **register** it with the repository. Do both as the deploy user:
 
 ```bash
 sudo -iu klynt-runner
 ```
 
-Then, inside that shell, run GitHub's *Download* commands. For the *Configure* step, add a
-label and a name so the deploy workflow can find this machine:
+**Download and unpack.** Take the current version from GitHub's *New self-hosted runner*
+page (repository → **Settings → Actions → Runners**, choose **Linux** and **ARM64**), or use
+these commands for v2.339.1. The `sha256sum` line checks the download against the checksum
+GitHub published and must print `OK`:
 
 ```bash
-./config.sh --url https://github.com/imakshat27/klynt-trading --token <TOKEN FROM GITHUB> --labels klynt-production --name oracle-klynt --unattended
+mkdir -p ~/actions-runner && cd ~/actions-runner
 ```
-
-Leave that shell (`exit`) and install the runner as a system service, so it starts on boot
-and keeps running when you log out:
 
 ```bash
-cd /home/klynt-runner/actions-runner && sudo ./svc.sh install klynt-runner && sudo ./svc.sh start
+curl -fL -o runner.tar.gz https://github.com/actions/runner/releases/download/v2.339.1/actions-runner-linux-arm64-2.339.1.tar.gz
 ```
 
-The runner should now show as **Idle** under Settings → Actions → Runners.
+```bash
+echo "e281e58381a03c67a5f4387b0323ac57c879e24872a46e14570b1ef0690f49d0  runner.tar.gz" | sha256sum -c
+```
+
+```bash
+tar xzf runner.tar.gz && rm runner.tar.gz
+```
+
+**Register.** On the same GitHub page, copy only the token value that follows `--token` in
+the *Configure* section. It expires after about an hour. Replace `PASTE_TOKEN_HERE` with it.
+Don't add angle brackets: in a shell, `<` means "read from a file".
+
+```bash
+./config.sh --url https://github.com/imakshat27/klynt-trading --token PASTE_TOKEN_HERE --labels klynt-production --name oracle-klynt --unattended
+```
+
+It should finish with `Runner successfully added` and `Settings Saved`. The label
+`klynt-production` is what the Deploy workflow looks for.
+
+**Run it as a service**, so it starts on boot and keeps running after you log out. Leave the
+deploy user's shell first (`exit`); the `ubuntu` user can't `cd` into another user's home
+folder, so run the whole command under `sudo`:
+
+```bash
+sudo bash -c 'cd /home/klynt-runner/actions-runner && ./svc.sh install klynt-runner && ./svc.sh start'
+```
+
+```bash
+sudo systemctl status 'actions.runner.*' --no-pager
+```
+
+It should say `active (running)`, and the runner should show as **Idle** under Settings →
+Actions → Runners.
 
 ## 6. First deploy
 
@@ -262,7 +292,8 @@ sudo -iu klynt-runner docker start klynt-api-1 klynt-worker-1
 | Symptom | Likely cause |
 | --- | --- |
 | Browser shows a certificate error, Caddy logs mention ACME | DNS doesn't point at the server yet, or port 80/443 is still blocked (step 1 or 2). `docker logs klynt-caddy-1` shows the details |
-| Deploy job stays *Queued* | Runner offline: `sudo systemctl status 'actions.runner.*'` |
+| Deploy job stays *Queued* | No runner is registered or it is offline: check Settings → Actions → Runners, then `sudo systemctl status 'actions.runner.*'`. A job queued for 24 hours is cancelled; rerun it from Actions → Deploy → *Run workflow* |
+| `config.sh`: `No such file or directory` | The runner wasn't downloaded yet (`~/actions-runner` is empty), or `<` from a placeholder was typed into the command |
 | Deploy fails with `Missing env file` | Step 4 was skipped, or the file isn't readable by `klynt-runner` |
 | `429 Too Many Requests` on login | Five wrong passwords within fifteen minutes; wait, or restart the API to clear the counter |
 | Instance stopped by Oracle | Oracle may reclaim *Always Free* instances that stay mostly idle for a week. Upgrading the account to Pay As You Go removes that risk, and Always Free resources stay free |
