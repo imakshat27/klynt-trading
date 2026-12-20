@@ -69,6 +69,20 @@ def test_cancel_limit_and_emergency_stop(authed):
     assert authed.get("/api/v1/system/health").json()["risk_engine"]["emergency_stop"] is True
 
 
+def test_modify_resting_order_updates_its_terms(authed):
+    q = authed.get("/api/v1/market/quotes/ITC").json()
+    limit = f"{round(float(q['last']) * 0.97 / 0.05) * 0.05:.2f}"
+    o = authed.post("/api/v1/orders", json={"symbol": "ITC", "side": "BUY", "order_type": "LIMIT", "quantity": "4",
+                                            "limit_price": limit}).json()
+    assert o["status"] == "OPEN", o
+    lower = f"{float(limit) - 0.5:.2f}"
+    modified = authed.patch(f"/api/v1/orders/{o['id']}", json={"quantity": "2", "limit_price": lower})
+    assert modified.status_code == 200, modified.text
+    body = modified.json()
+    assert body["status"] == "OPEN" and body["quantity"] == "2" and float(body["limit_price"]) == float(lower)
+    assert authed.get(f"/api/v1/orders/{o['id']}").json()["order"]["quantity"] == "2"
+
+
 def test_candles(authed):
     candles = authed.get("/api/v1/market/candles", params={"symbol": "RELIANCE", "interval": 300, "limit": 50}).json()
     assert len(candles) == 50
