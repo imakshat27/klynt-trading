@@ -3,10 +3,11 @@
 The simulated feed produces a seeded random walk. Its prices are NOT real market prices.
 """
 
+import bisect
 import random
 import threading
-from dataclasses import dataclass
-from datetime import UTC, datetime
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Protocol
 
@@ -21,6 +22,8 @@ class Quote:
     ask: Decimal
     timestamp: datetime
     simulated: bool = False
+    # Last price of the previous trading day (exchange-local), for "day change" displays.
+    prev_close: Decimal | None = None
 
     def age_seconds(self, now: datetime | None = None) -> float:
         return ((now or utcnow()) - self.timestamp).total_seconds()
@@ -49,6 +52,7 @@ def _round_tick(value: Decimal, tick: Decimal) -> Decimal:
     return ((value / tick).quantize(Decimal("1"), rounding=ROUND_HALF_UP) * tick).quantize(tick)
 
 
+IST = timezone(timedelta(hours=5, minutes=30))
 SUPPORTED_INTERVALS = (60, 300, 900, 3600)  # 1m, 5m, 15m, 1h
 HISTORY_MINUTES = 5 * 24 * 60  # five days of one-minute bars per symbol
 
@@ -128,7 +132,20 @@ class SimulatedFeed:
 
     def get_quote(self, symbol: str) -> Quote | None:
         with self._lock:
-            return self._quotes.get(symbol)
+            quote = self._quotes.get(symbol)
+            if quote is None:
+                return None
+            return replace(quote, prev_close=self._prev_close(symbol, quote.timestamp))
+
+    def _prev_close(self, symbol: str, now: datetime) -> Decimal | None:
+        """Close of the last one-minute bar before today's exchange-local midnight."""
+        bars = self._bars.get(symbol)
+        if not bars:
+            return None
+        local = now.astimezone(IST)
+        midnight = int(local.replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
+        i = bisect.bisect_left(bars, midnight, key=lambda b: b[0])
+        return _round_tick(Decimal(str(bars[i - 1][4])), self._tick) if i > 0 else None
 
     def set_price(self, symbol: str, price: Decimal, at: datetime | None = None) -> Quote:
         """Deterministic override, used by tests and market replay."""
