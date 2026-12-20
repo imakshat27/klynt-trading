@@ -2,7 +2,7 @@
 
 Klynt is a self-hostable trading platform in development. The product plan covers manual orders, built-in and custom strategies, a bring-your-own-provider strategy chatbot, server-side automation, and trade notifications. Portfolio-aware market and news monitoring is planned for a later phase.
 
-[Product requirements](docs/PRD.md) · [Original product brief](docs/product-brief.md)
+[Product requirements](docs/PRD.md) · [Original product brief](docs/product-brief.md) · [Deploying to a server](docs/deployment.md)
 
 ## Run the starter stack
 
