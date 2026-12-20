@@ -1,16 +1,146 @@
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "shadcn/tailwind.css";
 @source "../../../packages/ui/src";
 
-:root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --muted-foreground: oklch(0.44 0 0);
+/*
+ * Klynt design tokens. Components only ever use these variables, so switching
+ * theme (data-theme) or density (data-density) on <html> restyles everything.
+ * Green/red are reserved for money moving up/down; the brand accent is iris.
+ */
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #141a2a;
+  --bg-sunken: #10152299;
+  --panel: #1b2236;
+  --panel-raised: #222a42;
+  --line: #2c3550;
+  --line-soft: #252d45;
+  --text: #e7eaf3;
+  --text-muted: #9aa3bd;
+  --text-faint: #6c7592;
+  --accent: #8b9cff;
+  --accent-strong: #a3b1ff;
+  --accent-ink: #10142a;
+  --accent-soft: #8b9cff24;
+  --up: #3dd9a0;
+  --up-soft: #3dd9a01f;
+  --down: #ff6b7a;
+  --down-soft: #ff6b7a1f;
+  --paper: #f5b44a;
+  --paper-soft: #f5b44a1f;
+  --danger: #ff5468;
+  --shadow: 0 12px 32px -12px #00000080;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f6f7fb;
+  --bg-sunken: #eceef5;
+  --panel: #ffffff;
+  --panel-raised: #ffffff;
+  --line: #dde1ec;
+  --line-soft: #e9ecf3;
+  --text: #1a2133;
+  --text-muted: #5b6480;
+  --text-faint: #8a92a8;
+  --accent: #4b5bdb;
+  --accent-strong: #3a49c4;
+  --accent-ink: #ffffff;
+  --accent-soft: #4b5bdb17;
+  --up: #0e9f6e;
+  --up-soft: #0e9f6e14;
+  --down: #d93a4b;
+  --down-soft: #d93a4b12;
+  --paper: #c27a07;
+  --paper-soft: #f5b44a2b;
+  --danger: #d6263b;
+  --shadow: 0 12px 32px -16px #1a213340;
+}
+
+/* Density: comfortable is the friendly default; compact approaches Kite. */
+:root,
+[data-density="comfortable"] {
+  --row-y: 0.7rem;
+  --cell-x: 1rem;
+  --panel-pad: 1.25rem;
+  --gap: 1rem;
+  --text-row: 0.875rem;
+}
+
+[data-density="compact"] {
+  --row-y: 0.32rem;
+  --cell-x: 0.65rem;
+  --panel-pad: 0.8rem;
+  --gap: 0.6rem;
+  --text-row: 0.8125rem;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-muted-foreground: var(--muted-foreground);
+  --color-bg: var(--bg);
+  --color-sunken: var(--bg-sunken);
+  --color-panel: var(--panel);
+  --color-raised: var(--panel-raised);
+  --color-line: var(--line);
+  --color-line-soft: var(--line-soft);
+  --color-text: var(--text);
+  --color-muted: var(--text-muted);
+  --color-faint: var(--text-faint);
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-up: var(--up);
+  --color-up-soft: var(--up-soft);
+  --color-down: var(--down);
+  --color-down-soft: var(--down-soft);
+  --color-paper: var(--paper);
+  --color-paper-soft: var(--paper-soft);
+  --color-danger: var(--danger);
+  --font-sans: var(--font-figtree), ui-sans-serif, system-ui, sans-serif;
+  --radius-panel: 1rem;
+  --radius-field: 0.7rem;
+}
+
+html {
+  background: var(--bg);
+  color: var(--text);
+}
+
+body {
+  font-family: var(--font-sans);
+  font-feature-settings: "tnum" 1, "lnum" 1; /* every digit the same width: prices don't jiggle */
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: var(--accent-soft);
+}
+
+/* Brief tint when a live price changes; the one deliberate motion in the app. */
+@keyframes tick-up {
+  from { background: var(--up-soft); color: var(--up); }
+}
+@keyframes tick-down {
+  from { background: var(--down-soft); color: var(--down); }
+}
+.tick-up { animation: tick-up 0.9s ease-out; }
+.tick-down { animation: tick-down 0.9s ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+/* Scrollbars that belong to the theme. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
 }
