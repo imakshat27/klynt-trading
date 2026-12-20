@@ -69,7 +69,29 @@ def test_cancel_limit_and_emergency_stop(authed):
     assert authed.get("/api/v1/system/health").json()["risk_engine"]["emergency_stop"] is True
 
 
+def test_modify_resting_order_updates_its_terms(authed):
+    q = authed.get("/api/v1/market/quotes/ITC").json()
+    limit = f"{round(float(q['last']) * 0.97 / 0.05) * 0.05:.2f}"
+    o = authed.post("/api/v1/orders", json={"symbol": "ITC", "side": "BUY", "order_type": "LIMIT", "quantity": "4",
+                                            "limit_price": limit}).json()
+    assert o["status"] == "OPEN", o
+    lower = f"{float(limit) - 0.5:.2f}"
+    modified = authed.patch(f"/api/v1/orders/{o['id']}", json={"quantity": "2", "limit_price": lower})
+    assert modified.status_code == 200, modified.text
+    body = modified.json()
+    assert body["status"] == "OPEN" and body["quantity"] == "2" and float(body["limit_price"]) == float(lower)
+    assert authed.get(f"/api/v1/orders/{o['id']}").json()["order"]["quantity"] == "2"
+
+
 def test_candles(authed):
     candles = authed.get("/api/v1/market/candles", params={"symbol": "RELIANCE", "interval": 300, "limit": 50}).json()
     assert len(candles) == 50
     assert all(float(c["low"]) <= float(c["close"]) <= float(c["high"]) for c in candles)
+
+
+def test_batch_quotes_and_candle_intervals(authed):
+    quotes = authed.get("/api/v1/market/quotes", params={"symbols": "infy, TCS,NOPE,INFY"}).json()
+    assert [q["symbol"] for q in quotes] == ["INFY", "TCS"]
+    assert authed.get("/api/v1/market/candles", params={"symbol": "INFY", "interval": 120}).status_code == 422
+    hourly = authed.get("/api/v1/market/candles", params={"symbol": "INFY", "interval": 3600, "limit": 24}).json()
+    assert len(hourly) == 24

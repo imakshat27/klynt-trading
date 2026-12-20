@@ -80,6 +80,7 @@ class QuoteOut(DecimalOut):
     ask: Decimal
     timestamp: datetime
     simulated: bool
+    prev_close: Decimal | None = None
 
 
 class CandleOut(DecimalOut):

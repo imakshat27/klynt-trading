@@ -1,0 +1,178 @@
+/** Shapes returned by the Klynt API (backend/api/schemas.py). Money arrives as strings. */
+
+export type Decimal = string;
+
+export type Side = "BUY" | "SELL";
+export type OrderType = "MARKET" | "LIMIT" | "STOP" | "STOP_LIMIT";
+export type OrderStatus =
+  | "PENDING_RISK"
+  | "REJECTED"
+  | "SUBMITTING"
+  | "UNKNOWN"
+  | "OPEN"
+  | "PARTIALLY_FILLED"
+  | "FILLED"
+  | "CANCELLED";
+export type Origin = "manual" | "strategy" | "agent" | "external";
+
+export interface Me {
+  user_id: string;
+  email: string;
+  workspace_id: string;
+  is_admin: boolean;
+}
+
+export interface Instrument {
+  id: string;
+  symbol: string;
+  exchange: string;
+  name: string;
+  segment: string;
+  sector: string | null;
+  tick_size: Decimal;
+  lot_size: Decimal;
+  currency: string;
+}
+
+export interface Quote {
+  symbol: string;
+  last: Decimal;
+  bid: Decimal;
+  ask: Decimal;
+  timestamp: string;
+  simulated: boolean;
+  prev_close: Decimal | null;
+}
+
+export interface Candle {
+  start: string;
+  open: Decimal;
+  high: Decimal;
+  low: Decimal;
+  close: Decimal;
+  volume: Decimal;
+}
+
+export interface Watchlist {
+  id: string;
+  name: string;
+  symbols: string[];
+}
+
+export interface Order {
+  id: string;
+  client_order_id: string;
+  connection_id: string;
+  mode: "paper" | "live";
+  origin: Origin;
+  origin_ref: string | null;
+  symbol: string;
+  exchange: string;
+  side: Side;
+  order_type: OrderType;
+  quantity: Decimal;
+  limit_price: Decimal | null;
+  trigger_price: Decimal | null;
+  status: OrderStatus;
+  broker_order_id: string | null;
+  filled_quantity: Decimal;
+  average_price: Decimal | null;
+  rejection_reason: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Execution {
+  id: string;
+  order_id: string;
+  symbol: string;
+  side: Side;
+  quantity: Decimal;
+  price: Decimal;
+  executed_at: string;
+}
+
+export interface RiskViolation {
+  id: string;
+  order_id: string;
+  rule: string;
+  detail: string;
+  created_at: string;
+}
+
+export interface OrderDetail {
+  order: Order;
+  executions: Execution[];
+  risk_violations: RiskViolation[];
+}
+
+export interface Position {
+  symbol: string;
+  exchange: string;
+  quantity: Decimal;
+  average_price: Decimal;
+  last_price: Decimal | null;
+  market_value: Decimal;
+  unrealized_pnl: Decimal;
+  realized_pnl: Decimal;
+}
+
+export interface Portfolio {
+  connection_id: string;
+  mode: "paper" | "live";
+  cash: Decimal;
+  available_funds: Decimal;
+  blocked_funds: Decimal;
+  positions_value: Decimal;
+  equity: Decimal;
+  unrealized_pnl: Decimal;
+  realized_pnl: Decimal;
+  opening_equity: Decimal;
+  day_pnl: Decimal;
+  positions: Position[];
+  as_of: string;
+}
+
+export interface RiskPolicy {
+  max_order_quantity: Decimal;
+  max_order_value: Decimal;
+  max_position_value: Decimal;
+  max_daily_loss: Decimal;
+  max_orders_per_day: number;
+  max_orders_per_minute: number;
+  max_price_deviation_pct: Decimal;
+  max_quote_age_seconds: number;
+  duplicate_window_seconds: number;
+  allowed_symbols: string[];
+  blocked_symbols: string[];
+  enforce_market_hours: boolean;
+  emergency_stop: boolean;
+}
+
+export interface AuditEvent {
+  seq: number;
+  id: string;
+  occurred_at: string;
+  actor_type: string;
+  actor_id: string | null;
+  action: string;
+  correlation_id: string | null;
+  details: Record<string, unknown>;
+}
+
+export interface SystemHealth {
+  broker: { connection_id: string; broker: string; mode: string; connected: boolean };
+  market_feed: { simulated: boolean; last_tick_age_seconds: number | null; fresh: boolean };
+  risk_engine: { operational: boolean; emergency_stop: boolean };
+  market_loop: string;
+}
+
+export interface OrderInput {
+  symbol: string;
+  side: Side;
+  order_type: OrderType;
+  quantity: Decimal;
+  limit_price?: Decimal;
+  trigger_price?: Decimal;
+  client_order_id?: string;
+}

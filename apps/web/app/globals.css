@@ -1,16 +1,215 @@
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "shadcn/tailwind.css";
 @source "../../../packages/ui/src";
 
-:root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --muted-foreground: oklch(0.44 0 0);
+/*
+ * Klynt design tokens. Components only ever use these variables, so switching
+ * theme (data-theme) or density (data-density) on <html> restyles everything.
+ *
+ * Depth model: the screen is a desk with four layers, each with its own light.
+ *   floor  - the page background, lit from the top, with a faint dot grid
+ *   deck   - panels sitting on the floor (soft drop shadow, lit top edge)
+ *   well   - things pressed into a panel: inputs, pill tracks, readouts (inner shadow)
+ *   float  - menus, dialogs, toasts hovering above everything (deep shadow)
+ * "lift" is a small raised part inside a well, e.g. the selected pill.
+ *
+ * Colour is reserved for meaning: green/red for money, amber for paper, red for risk.
+ * Everything else is ink on paper-white (light, the default) or ink on graphite (dark).
+ * Light comes first so :root falls back to it; dark is declared after so it wins when set.
+ */
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #e6e8ec;
+  --floor-light: #f7f8fa;
+  --floor-dot: #0f172a0d;
+  --bg-sunken: #eef0f3;
+  --panel: #fbfbfc;
+  --panel-top: #ffffff;
+  --panel-raised: #ffffff;
+  --line: #d7dae0;
+  --line-soft: #e8eaee;
+  --text: #12151b;
+  --text-muted: #5a6170;
+  --text-faint: #8d939f;
+  --accent: #12151b;
+  --accent-strong: #000000;
+  --accent-ink: #ffffff;
+  --accent-soft: #12151b0d;
+  --up: #0a9463;
+  --up-soft: #0a94631a;
+  --up-ink: #ffffff;
+  --down: #db3445;
+  --down-soft: #db344517;
+  --down-ink: #ffffff;
+  --paper: #b56c00;
+  --paper-soft: #f2b14c33;
+  --danger: #d6263a;
+  --shadow-deck: inset 0 1px 0 #ffffff, 0 0 0 1px #0f172a12, 0 1px 2px #0f172a0f, 0 14px 32px -18px #0f172a40;
+  --shadow-float: inset 0 1px 0 #ffffff, 0 0 0 1px #0f172a17, 0 28px 60px -18px #0f172a59, 0 6px 14px -6px #0f172a1f;
+  --shadow-lift: inset 0 1px 0 #ffffff, 0 0 0 1px #0f172a14, 0 1px 2px #0f172a24, 0 3px 8px -3px #0f172a24;
+  --shadow-well: inset 0 1px 2px #0f172a17, inset 0 0 0 1px #0f172a0d, 0 1px 0 #ffffff;
+  --shadow: var(--shadow-float);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0b0d11;
+  --floor-light: #1a1e27;
+  --floor-dot: #ffffff09;
+  --bg-sunken: #0d0f13;
+  --panel: #15181e;
+  --panel-top: #1a1d24;
+  --panel-raised: #20242c;
+  --line: #2a2f39;
+  --line-soft: #1f232b;
+  --text: #eceef2;
+  --text-muted: #9198a7;
+  --text-faint: #5e6574;
+  --accent: #eceef2;
+  --accent-strong: #ffffff;
+  --accent-ink: #0b0d11;
+  --accent-soft: #ffffff10;
+  --up: #2fd4a0;
+  --up-soft: #2fd4a01c;
+  --up-ink: #03251a;
+  --down: #ff5f6d;
+  --down-soft: #ff5f6d1c;
+  --down-ink: #2e0509;
+  --paper: #f2b14c;
+  --paper-soft: #f2b14c1c;
+  --danger: #ff4d5e;
+  --shadow-deck: inset 0 1px 0 #ffffff0d, 0 0 0 1px #000000b3, 0 18px 40px -20px #000000;
+  --shadow-float: inset 0 1px 0 #ffffff14, 0 0 0 1px #000000cc, 0 28px 64px -16px #000000f2;
+  --shadow-lift: inset 0 1px 0 #ffffff1a, 0 0 0 1px #00000099, 0 2px 6px -1px #000000b3;
+  --shadow-well: inset 0 1px 3px #000000b3, inset 0 0 0 1px #ffffff06, 0 1px 0 #ffffff08;
+  --shadow: var(--shadow-float);
+}
+
+/* Density: comfortable is the friendly default; compact approaches Kite. */
+:root,
+[data-density="comfortable"] {
+  --row-y: 0.7rem;
+  --cell-x: 1rem;
+  --panel-pad: 1.25rem;
+  --gap: 1rem;
+  --text-row: 0.875rem;
+}
+
+[data-density="compact"] {
+  --row-y: 0.32rem;
+  --cell-x: 0.65rem;
+  --panel-pad: 0.8rem;
+  --gap: 0.6rem;
+  --text-row: 0.8125rem;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-muted-foreground: var(--muted-foreground);
+  --color-bg: var(--bg);
+  --color-sunken: var(--bg-sunken);
+  --color-panel: var(--panel);
+  --color-raised: var(--panel-raised);
+  --color-line: var(--line);
+  --color-line-soft: var(--line-soft);
+  --color-text: var(--text);
+  --color-muted: var(--text-muted);
+  --color-faint: var(--text-faint);
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-up: var(--up);
+  --color-up-soft: var(--up-soft);
+  --color-down: var(--down);
+  --color-down-soft: var(--down-soft);
+  --color-paper: var(--paper);
+  --color-paper-soft: var(--paper-soft);
+  --color-danger: var(--danger);
+  --color-up-ink: var(--up-ink);
+  --color-down-ink: var(--down-ink);
+  --font-sans: var(--font-ui), ui-sans-serif, system-ui, sans-serif;
+  --radius-panel: 0.95rem;
+  --radius-field: 0.7rem;
+}
+
+/* The four layers as utilities: `layer-deck`, `layer-well`, `layer-lift`, `layer-float`. */
+@utility layer-deck {
+  background: linear-gradient(180deg, var(--panel-top), var(--panel) 6rem);
+  box-shadow: var(--shadow-deck);
+}
+@utility layer-well {
+  background: var(--bg-sunken);
+  box-shadow: var(--shadow-well);
+}
+@utility layer-lift {
+  background: var(--panel-raised);
+  box-shadow: var(--shadow-lift);
+}
+@utility layer-float {
+  background: var(--panel-raised);
+  box-shadow: var(--shadow-float);
+}
+
+/* Buy and sell are physical keys: a lit top edge and a glow in their own colour. */
+@utility key-buy {
+  color: var(--up-ink);
+  background: linear-gradient(180deg, color-mix(in oklab, var(--up) 82%, white), var(--up));
+  box-shadow: inset 0 1px 0 #ffffff59, 0 0 0 1px color-mix(in oklab, var(--up) 70%, black), 0 10px 24px -10px var(--up);
+}
+@utility key-sell {
+  color: var(--down-ink);
+  background: linear-gradient(180deg, color-mix(in oklab, var(--down) 82%, white), var(--down));
+  box-shadow: inset 0 1px 0 #ffffff59, 0 0 0 1px color-mix(in oklab, var(--down) 70%, black), 0 10px 24px -10px var(--down);
+}
+
+html {
+  background: var(--bg);
+  color: var(--text);
+}
+
+/* The floor: light falling from the top of the screen onto a faint dot grid. */
+body {
+  background:
+    radial-gradient(120rem 40rem at 50% -14rem, var(--floor-light), transparent 70%),
+    radial-gradient(var(--floor-dot) 1px, transparent 1.2px) 0 0 / 1.25rem 1.25rem,
+    var(--bg);
+  background-attachment: fixed;
+}
+
+body {
+  font-family: var(--font-sans);
+  font-feature-settings: "tnum" 1, "lnum" 1; /* every digit the same width: prices don't jiggle */
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid color-mix(in oklab, var(--text) 55%, transparent);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: var(--accent-soft);
+}
+
+/* Brief tint when a live price changes; the one deliberate motion in the app. */
+@keyframes tick-up {
+  from { background: var(--up-soft); color: var(--up); }
+}
+@keyframes tick-down {
+  from { background: var(--down-soft); color: var(--down); }
+}
+.tick-up { animation: tick-up 0.9s ease-out; }
+.tick-down { animation: tick-down 0.9s ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+/* Scrollbars that belong to the theme. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
 }

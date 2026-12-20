@@ -473,12 +473,12 @@ class ExecutionService:
             order.filled_quantity = bo.filled_quantity
             order.average_price = bo.average_price
             order.rejection_reason = bo.rejection_reason
-            if bo.quantity != order.quantity:
-                order.quantity = bo.quantity
-            if bo.limit_price != order.limit_price:
-                order.limit_price = bo.limit_price
-            if bo.trigger_price != order.trigger_price:
-                order.trigger_price = bo.trigger_price
+            changed = True
+        # Order terms change independently of status (a modified order usually stays OPEN).
+        if (order.quantity, order.limit_price, order.trigger_price) != (bo.quantity, bo.limit_price, bo.trigger_price):
+            order.quantity = bo.quantity
+            order.limit_price = bo.limit_price
+            order.trigger_price = bo.trigger_price
             changed = True
         if new_fills:
             for f in new_fills:
