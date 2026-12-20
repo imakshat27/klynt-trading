@@ -32,12 +32,15 @@ export function OrderTicket({
   portfolio,
   side,
   onSideChange,
+  focusSignal = 0,
 }: {
   symbol: string;
   quote: Quote | undefined;
   portfolio: Portfolio | undefined;
   side: Side;
   onSideChange: (s: Side) => void;
+  /** Bumped by the B/S hotkeys: select the quantity so the user can type straight away. */
+  focusSignal?: number;
 }) {
   const toast = useToast();
   const [type, setType] = useState<OrderType>("MARKET");
@@ -63,6 +66,10 @@ export function OrderTicket({
     setTrigger(quote.last);
   }, [quote, symbol, type]);
   useEffect(() => setError(null), [symbol]);
+  const qtyRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (focusSignal) qtyRef.current?.select();
+  }, [focusSignal]);
 
   const holding = portfolio?.positions.find((p) => p.symbol === symbol);
   const refPrice = needsLimit ? num(limit) : side === "BUY" ? num(quote?.ask) : num(quote?.bid);
@@ -120,7 +127,7 @@ export function OrderTicket({
           { value: "BUY", label: "Buy" },
           { value: "SELL", label: "Sell" },
         ]}
-        tones={{ BUY: "bg-up text-[#06241a]", SELL: "bg-down text-[#2a070c]" }}
+        tones={{ BUY: "key-buy", SELL: "key-sell" }}
       />
 
       <div>
@@ -130,6 +137,7 @@ export function OrderTicket({
 
       <Field label="Quantity" hint={holding ? `You hold ${fmtQty(holding.quantity)}` : undefined}>
         <Input
+          ref={qtyRef}
           inputMode="numeric"
           value={qty}
           onChange={(e) => setQty(e.target.value.replace(/[^\d.]/g, ""))}
@@ -149,7 +157,7 @@ export function OrderTicket({
         </Field>
       ) : null}
 
-      <dl className="grid grid-cols-2 gap-y-1.5 rounded-2xl bg-sunken px-4 py-3 text-[0.8125rem]">
+      <dl className="grid grid-cols-2 gap-y-1.5 rounded-2xl layer-well px-4 py-3 text-[0.8125rem]">
         <dt className="text-muted">{type === "MARKET" ? "Approx. value" : "Order value"}</dt>
         <dd className={cx("text-right font-semibold", short && "text-down")}>{Number.isFinite(estimate) ? money(estimate) : "—"}</dd>
         <dt className="text-muted">Available</dt>

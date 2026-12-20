@@ -83,3 +83,14 @@ export function Metric({ label, children, sub }: { label: string; children: Reac
     </div>
   );
 }
+
+/** Where the price sits in today's range: low on the left, high on the right, the knob is now. */
+export function RangeBar({ low, high, last, className }: { low?: number; high?: number; last?: number; className?: string }) {
+  const ok = low !== undefined && high !== undefined && last !== undefined && Number.isFinite(last) && high > low;
+  const pos = ok ? Math.min(100, Math.max(0, ((last - low) / (high - low)) * 100)) : 50;
+  return (
+    <div className={cx("relative h-1.5 rounded-full bg-accent-soft", className)} aria-hidden>
+      {ok ? <span className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full layer-lift" style={{ left: `${pos}%` }} /> : null}
+    </div>
+  );
+}
