@@ -25,6 +25,7 @@ import httpx
 API = "https://api-t1.fyers.in/api/v3"
 IST = timezone(timedelta(hours=5, minutes=30))
 TOKEN_EXPIRED_CODES = {-8, -15, -16, -17}
+REQUEST_TIMEOUT = httpx.Timeout(10, connect=5)
 
 
 class FyersError(Exception):
@@ -88,13 +89,21 @@ class FyersClient:
     http: httpx.Client
     limiter: RateLimiter = ACCOUNT_LIMITER
 
+    def _headers(self) -> dict[str, str]:
+        # The same headers FYERS' official SDK sends.
+        return {"Authorization": f"{self.app_id}:{self.access_token}", "Content-Type": "application/json", "version": "3"}
+
     def _get(self, path: str) -> dict:
-        self.limiter.acquire()
-        try:
-            r = self.http.get(f"{API}{path}", headers={"Authorization": f"{self.app_id}:{self.access_token}"}, timeout=10)
-        except httpx.HTTPError as exc:
-            raise FyersError(f"Couldn't reach FYERS: {exc.__class__.__name__}") from exc
-        return _parse(r)
+        """GET with one retry. Reads are safe to repeat; a common cause of a timeout is a pooled
+        connection the network dropped while idle, and the retry gets a fresh one."""
+        last: httpx.HTTPError | None = None
+        for _ in range(2):
+            self.limiter.acquire()
+            try:
+                return _parse(self.http.get(f"{API}{path}", headers=self._headers(), timeout=REQUEST_TIMEOUT))
+            except (httpx.TimeoutException, httpx.NetworkError) as exc:
+                last = exc
+        raise FyersError(f"FYERS didn't answer {path.strip('/')} in time ({last.__class__.__name__})") from last
 
     def profile(self) -> dict:
         return self._get("/profile").get("data", {})
@@ -113,7 +122,7 @@ class FyersClient:
     def logout(self) -> None:
         self.limiter.acquire()
         try:
-            self.http.post(f"{API}/logout", headers={"Authorization": f"{self.app_id}:{self.access_token}"}, timeout=10)
+            self.http.post(f"{API}/logout", headers=self._headers(), timeout=REQUEST_TIMEOUT)
         except httpx.HTTPError:
             pass  # best effort: the token is dropped locally either way
 
@@ -125,7 +134,8 @@ def exchange_auth_code(http: httpx.Client, app_id: str, secret: str, auth_code: 
         r = http.post(
             f"{API}/validate-authcode",
             json={"grant_type": "authorization_code", "appIdHash": app_id_hash(app_id, secret), "code": auth_code},
-            timeout=10,
+            headers={"version": "3"},
+            timeout=REQUEST_TIMEOUT,
         )
     except httpx.HTTPError as exc:
         raise FyersError(f"Couldn't reach FYERS: {exc.__class__.__name__}") from exc

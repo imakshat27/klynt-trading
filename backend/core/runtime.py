@@ -27,7 +27,8 @@ class Runtime:
         self.loop_status = "not started"
         self.hub = StreamHub()  # live push to browsers; see backend/streaming
         # Outbound calls to brokers (FYERS). One pooled client; tests swap in a mock transport.
-        self.http = httpx.Client(timeout=10, follow_redirects=False)
+        self.http = httpx.Client(timeout=10, follow_redirects=False,
+                                 limits=httpx.Limits(keepalive_expiry=5))  # don't reuse long-idle connections
 
     def broker(self, connection: BrokerConnection) -> BrokerAdapter:
         with self._lock:
