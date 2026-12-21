@@ -34,6 +34,7 @@ from backend.core.database import session_scope, utcnow
 from backend.core.domain import (
     ZERO,
     ActorType,
+    ExecutionMode,
     OrderOrigin,
     OrderStatus,
     OrderType,
@@ -146,6 +147,9 @@ class ExecutionService:
             )
             if conn is None or conn.workspace_id != workspace_id:
                 raise OrderError("Unknown broker connection", 404)
+            if conn.mode == ExecutionMode.LIVE.value:
+                # Live mode is view-only until live order placement is built and reviewed.
+                raise OrderError("Live orders aren't switched on in Klynt yet. Switch to paper to trade.", 409)
             instrument = s.scalars(select(Instrument).where(Instrument.symbol == symbol)).first()
             if instrument is None:
                 raise OrderError(f"Unknown instrument {symbol}", 404)

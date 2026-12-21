@@ -28,9 +28,14 @@ MAX_SYMBOLS = 200
 MAX_PENDING_EVENTS = 200
 
 
+PAPER = "paper"  # the simulated feed's quotes; a FYERS connection's quotes use its connection id
+
+
 @dataclass(eq=False)
 class Subscriber:
     workspace_id: str
+    # Whose prices this browser follows. Paper and live prices must never mix on one screen.
+    source: str = PAPER
     symbols: set[str] = field(default_factory=set)
     quotes: dict[str, dict] = field(default_factory=dict)
     events: deque[dict] = field(default_factory=lambda: deque(maxlen=MAX_PENDING_EVENTS))
@@ -75,8 +80,8 @@ class StreamHub:
 
     # --- called from the market loop's thread -------------------------------------------
 
-    def publish_quotes(self, quotes: list[dict]) -> None:
-        self._call(self._fan_quotes, quotes)
+    def publish_quotes(self, quotes: list[dict], source: str = PAPER) -> None:
+        self._call(self._fan_quotes, (source, quotes))
 
     def publish_event(self, event: dict) -> None:
         self._call(self._fan_event, event)
@@ -91,10 +96,33 @@ class StreamHub:
 
     # --- run on the event loop --------------------------------------------------------
 
-    def _fan_quotes(self, quotes: list[dict]) -> None:
+    def _fan_quotes(self, arg: tuple[str, list[dict]]) -> None:
+        source, quotes = arg
         for sub in list(self._subscribers):
+            if sub.source != source:
+                continue
             for q in quotes:
                 sub.offer_quote(q)
+
+    def _retarget(self, arg: tuple[str, str]) -> None:
+        workspace_id, source = arg
+        for sub in list(self._subscribers):
+            if sub.workspace_id == workspace_id and sub.source != source:
+                sub.source = source
+                sub.quotes.clear()  # drop queued prices from the old source
+
+    def retarget(self, workspace_id: str, source: str) -> None:
+        """A workspace switched between paper and live: its open streams follow the new prices."""
+        self._call(self._retarget, (workspace_id, source))
+
+    def symbols(self, source: str) -> set[str]:
+        """Every symbol some browser is following from this source. Safe to call from any thread."""
+        for _ in range(3):  # the set can change under us while the event loop adds a connection
+            try:
+                return {s for sub in list(self._subscribers) if sub.source == source for s in sub.symbols}
+            except RuntimeError:
+                continue
+        return set()
 
     def _fan_event(self, event: dict) -> None:
         for sub in list(self._subscribers):

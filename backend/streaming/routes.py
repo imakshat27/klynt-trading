@@ -26,7 +26,8 @@ from backend.api.deps import SESSION_COOKIE, Principal, principal_for_token
 from backend.api.schemas import QuoteOut
 from backend.core.config import settings
 from backend.core.runtime import Runtime
-from backend.streaming.hub import MAX_SYMBOLS, Subscriber
+from backend.execution.service import default_connection
+from backend.streaming.hub import MAX_SYMBOLS, PAPER, Subscriber
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -64,6 +65,30 @@ def _authenticate(runtime: Runtime, token: str | None) -> Principal | None:
         session.close()
 
 
+def price_source(runtime: Runtime, workspace_id: str) -> str:
+    """Which prices a workspace's browsers follow: the simulation, or its FYERS connection."""
+    session = runtime.session_factory()
+    try:
+        conn = default_connection(session, workspace_id)
+        return PAPER if runtime.market_for(conn).simulated else conn.id
+    finally:
+        session.close()
+
+
+def _snapshot(runtime: Runtime, source: str, symbols: set[str]) -> tuple[set[str], list[dict]]:
+    """Keep the symbols this source can price, and their current quotes. Runs in a thread:
+    for live prices it may call FYERS."""
+    market = runtime.feed if source == PAPER else runtime.live_market(source)
+    if market is None:
+        return set(), []
+    known = {s for s in symbols if market.knows(s)}
+    if hasattr(market, "get_quotes"):
+        quotes = market.get_quotes(sorted(known))
+    else:
+        quotes = [market.get_quote(s) for s in known]
+    return known, [quote_payload(q) for q in quotes if q is not None]
+
+
 @router.websocket("/api/v1/stream")
 async def stream(ws: WebSocket) -> None:
     runtime: Runtime = ws.app.state.runtime
@@ -79,7 +104,7 @@ async def stream(ws: WebSocket) -> None:
         await ws.close(code=CLOSE_UNAUTHORIZED, reason="Not signed in")
         return
 
-    sub = Subscriber(principal.workspace_id)
+    sub = Subscriber(principal.workspace_id, source=await asyncio.to_thread(price_source, runtime, principal.workspace_id))
     runtime.hub.add(sub)
     await ws.send_json({"type": "hello"})
     tasks = [
@@ -101,24 +126,22 @@ async def stream(ws: WebSocket) -> None:
 
 
 async def _receive(ws: WebSocket, runtime: Runtime, sub: Subscriber) -> None:
-    known = set(runtime.feed.symbols)
     while True:
         raw = await ws.receive_text()
         try:
             msg = json.loads(raw)
             if msg.get("op") != "subscribe" or not isinstance(msg.get("symbols"), list):
                 raise ValueError
-            wanted = {str(s).upper() for s in msg["symbols"][:MAX_SYMBOLS]} & known
+            asked = {str(s).upper() for s in msg["symbols"][:MAX_SYMBOLS]}
         except (ValueError, AttributeError, TypeError):
             await ws.close(code=CLOSE_BAD_MESSAGE, reason="Expected {op: subscribe, symbols: [...]}")
             return
-        added = wanted - sub.symbols
-        sub.symbols = wanted
-        # Send the current price straight away, so a new row doesn't wait for the next tick.
-        for symbol in added:
-            q = runtime.feed.get_quote(symbol)
-            if q is not None:
-                sub.offer_quote(quote_payload(q))
+        added = asked - sub.symbols
+        # Send the current price of new symbols straight away, so a row doesn't wait for a tick.
+        wanted, snapshot = await asyncio.to_thread(_snapshot, runtime, sub.source, added)
+        sub.symbols = (sub.symbols & asked) | wanted
+        for q in snapshot:
+            sub.offer_quote(q)
 
 
 async def _send(ws: WebSocket, sub: Subscriber) -> None:
