@@ -5,7 +5,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 /**
  * Fetch now, then again every `intervalMs` while the tab is visible. Returns the latest data,
  * the latest error and a `refresh()` to fetch immediately (e.g. right after placing an order).
- * Phase 1B replaces most polling with a WebSocket stream.
  */
 export function usePoll<T>(fetcher: () => Promise<T>, intervalMs: number, deps: unknown[] = []) {
   return usePollOn(fetcher, intervalMs, deps);

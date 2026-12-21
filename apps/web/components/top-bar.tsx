@@ -7,6 +7,7 @@ import { useState } from "react";
 import { Api } from "@/lib/api";
 import { money } from "@/lib/format";
 import { useTradingPoll } from "@/lib/hooks";
+import { useStreamStatus } from "@/lib/quotes";
 import { usePrefs } from "@/lib/prefs";
 import { useSession } from "@/lib/session";
 
@@ -137,6 +138,8 @@ export function TopBar() {
               )}
             </Menu>
 
+            <StreamDot />
+
             {mode === "paper" ? (
               <Tag tone="paper" className="max-sm:hidden">
                 Paper
@@ -236,5 +239,28 @@ function AccountStrip() {
         </dd>
       </div>
     </dl>
+  );
+}
+
+/**
+ * Connection light: green while prices stream live, amber while reconnecting, grey while the
+ * app has fallen back to polling. Hover for what it means.
+ */
+function StreamDot() {
+  const status = useStreamStatus();
+  const label = {
+    live: "Live: prices stream as they change",
+    connecting: "Connecting to the live stream…",
+    offline: "Stream offline: refreshing every second instead",
+  }[status];
+  return (
+    <span title={label} aria-label={label} role="status" className="grid size-8 place-items-center max-sm:hidden">
+      <span
+        className={cx(
+          "size-2 rounded-full",
+          status === "live" ? "bg-up shadow-[0_0_0_3px_var(--up-soft)]" : status === "connecting" ? "animate-pulse bg-paper" : "bg-faint",
+        )}
+      />
+    </span>
   );
 }

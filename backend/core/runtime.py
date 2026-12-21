@@ -14,6 +14,7 @@ from backend.core.database import session_scope
 from backend.core.domain import ExecutionMode
 from backend.core.models import BrokerConnection
 from backend.market_data.feed import DEMO_INSTRUMENTS, SimulatedFeed
+from backend.streaming.hub import StreamHub
 
 
 class Runtime:
@@ -23,6 +24,7 @@ class Runtime:
         self._brokers: dict[str, BrokerAdapter] = {}
         self._lock = threading.Lock()
         self.loop_status = "not started"
+        self.hub = StreamHub()  # live push to browsers; see backend/streaming
 
     def broker(self, connection: BrokerConnection) -> BrokerAdapter:
         with self._lock:
