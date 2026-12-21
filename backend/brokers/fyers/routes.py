@@ -16,7 +16,15 @@ from datetime import datetime
 from decimal import Decimal
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Query,
+    Request,
+    status,
+)
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -26,10 +34,13 @@ from backend.api.deps import Principal, current_user, get_runtime, get_session
 from backend.audit.log import audit
 from backend.brokers.fyers import service as fyers
 from backend.brokers.fyers.client import FyersError, FyersSessionExpired, authorize_url
+from backend.brokers.fyers.instruments import sync_instruments
 from backend.core.config import settings
-from backend.core.domain import ActorType
+from backend.core.domain import ActorType, ExecutionMode, new_id
 from backend.core.models import BrokerConnection
 from backend.core.runtime import Runtime
+from backend.events.outbox import record_event
+from backend.streaming.hub import PAPER
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/brokers", tags=["brokers"])
@@ -61,6 +72,16 @@ class ConnectionOut(BaseModel):
 class BrokersOut(BaseModel):
     connections: list[ConnectionOut]
     fyers: FyersStatusOut
+
+
+class ModeIn(BaseModel):
+    mode: ExecutionMode
+    confirm: str | None = None
+
+
+class ModeOut(BaseModel):
+    mode: ExecutionMode
+    connection_id: str
 
 
 class LoginOut(BaseModel):
@@ -158,7 +179,7 @@ def start_fyers_login(request: Request, me: Principal = Depends(current_user),
 
 
 @router.get("/fyers/callback", include_in_schema=False)
-def fyers_callback(state: str = Query("", max_length=200), auth_code: str = Query("", max_length=4000),
+def fyers_callback(tasks: BackgroundTasks, state: str = Query("", max_length=200), auth_code: str = Query("", max_length=4000),
                    s: str = Query(""), message: str = Query("", max_length=300),
                    session: Session = Depends(get_session),
                    runtime: Runtime = Depends(get_runtime)) -> RedirectResponse:
@@ -176,7 +197,16 @@ def fyers_callback(state: str = Query("", max_length=200), auth_code: str = Quer
         return back(fyers="error", reason=str(exc))
     audit(session, workspace_id=conn.workspace_id, actor_type=ActorType.USER, actor_id=None,
           action="broker.connected", details={"broker": "fyers"})
+    session.commit()  # before the background load below, which writes to the database too
+    tasks.add_task(_load_stock_list, runtime)  # runs after the redirect is sent
     return back(fyers="connected")
+
+
+def _load_stock_list(runtime: Runtime) -> None:
+    try:
+        sync_instruments(runtime.session_factory, runtime.http)
+    except Exception:  # the daily sync tries again; search falls back to known stocks
+        logger.exception("Loading FYERS' stock list failed")
 
 
 @router.post("/fyers/logout", status_code=status.HTTP_204_NO_CONTENT)
@@ -190,9 +220,36 @@ def logout_fyers(me: Principal = Depends(current_user), session: Session = Depen
 @router.delete("/fyers", status_code=status.HTTP_204_NO_CONTENT)
 def remove_fyers(me: Principal = Depends(current_user), session: Session = Depends(get_session),
                  runtime: Runtime = Depends(get_runtime)) -> None:
-    fyers.remove(session, me.workspace_id, runtime.http)
+    try:
+        removed = fyers.remove(session, me.workspace_id, runtime.http)
+    except fyers.FyersNotConnected as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None
     audit(session, workspace_id=me.workspace_id, actor_type=ActorType.USER, actor_id=me.user_id,
           action="broker.removed", details={"broker": "fyers"})
+    if removed:
+        session.commit()
+        runtime.forget_broker(removed)
+        runtime.hub.retarget(me.workspace_id, PAPER)
+
+
+@router.post("/mode")
+def switch_mode(body: ModeIn, me: Principal = Depends(current_user), session: Session = Depends(get_session),
+                runtime: Runtime = Depends(get_runtime)) -> ModeOut:
+    """Switch the workspace between paper and live. Going live needs the word LIVE typed in,
+    so it can't happen by a stray click; going back to paper never needs anything."""
+    if body.mode == ExecutionMode.LIVE and body.confirm != "LIVE":
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Type LIVE to confirm switching to live")
+    try:
+        conn = fyers.set_mode(session, me.workspace_id, body.mode)
+    except fyers.FyersNotConnected as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None
+    audit(session, workspace_id=me.workspace_id, actor_type=ActorType.USER, actor_id=me.user_id,
+          action="broker.mode_changed", details={"mode": body.mode.value, "connection_id": conn.id})
+    record_event(session, event_type="broker.mode_changed", workspace_id=me.workspace_id,
+                 correlation_id=new_id("corr"), source="brokers", payload={"mode": body.mode.value})
+    session.commit()
+    runtime.hub.retarget(me.workspace_id, conn.id if body.mode == ExecutionMode.LIVE else PAPER)
+    return ModeOut(mode=body.mode, connection_id=conn.id)
 
 
 @router.get("/fyers/account")

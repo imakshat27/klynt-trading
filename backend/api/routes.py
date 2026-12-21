@@ -154,10 +154,14 @@ def whoami(me: Principal = Depends(current_user)) -> S.MeResponse:
 def search_instruments(
     q: str = Query("", max_length=40),
     limit: int = Query(20, ge=1, le=100),
-    _: Principal = Depends(current_user),
+    me: Principal = Depends(current_user),
     session: Session = Depends(get_session),
+    runtime: Runtime = Depends(get_runtime),
 ) -> list[S.InstrumentOut]:
     stmt = select(Instrument).order_by(Instrument.symbol).limit(limit)
+    market = runtime.market_for(default_connection(session, me.workspace_id))
+    if market.simulated:  # paper mode can only price the simulated stocks
+        stmt = stmt.where(Instrument.symbol.in_(runtime.feed.symbols))
     if q:
         like = f"%{q.upper()}%"
         stmt = stmt.where(or_(func.upper(Instrument.symbol).like(like), func.upper(Instrument.name).like(like)))
@@ -167,18 +171,23 @@ def search_instruments(
 @router.get("/market/quotes", tags=["market"])
 def quotes(
     symbols: str = Query(..., max_length=2000, description="Comma-separated symbols, e.g. INFY,TCS"),
-    _: Principal = Depends(current_user),
+    me: Principal = Depends(current_user),
+    session: Session = Depends(get_session),
     runtime: Runtime = Depends(get_runtime),
 ) -> list[S.QuoteOut]:
     """Quotes for several symbols in one request (watchlists). Unknown symbols are skipped."""
     wanted = list(dict.fromkeys(s.strip().upper() for s in symbols.split(",") if s.strip()))[:100]
-    found = (runtime.feed.get_quote(s) for s in wanted)
+    market = runtime.market_for(default_connection(session, me.workspace_id))
+    wanted = [s for s in wanted if market.knows(s)]
+    found = market.get_quotes(wanted) if hasattr(market, "get_quotes") else [market.get_quote(s) for s in wanted]
     return [S.QuoteOut.model_validate(q, from_attributes=True) for q in found if q is not None]
 
 
 @router.get("/market/quotes/{symbol}", tags=["market"])
-def quote(symbol: str, _: Principal = Depends(current_user), runtime: Runtime = Depends(get_runtime)) -> S.QuoteOut:
-    q = runtime.feed.get_quote(symbol.upper())
+def quote(symbol: str, me: Principal = Depends(current_user), session: Session = Depends(get_session),
+          runtime: Runtime = Depends(get_runtime)) -> S.QuoteOut:
+    market = runtime.market_for(default_connection(session, me.workspace_id))
+    q = market.get_quote(symbol.upper()) if market.knows(symbol) else None
     if q is None:
         raise HTTPException(404, "No quote for symbol")
     return S.QuoteOut.model_validate(q, from_attributes=True)
@@ -189,12 +198,14 @@ def candles(
     symbol: str,
     interval: int = Query(60, description="Seconds per candle: 60, 300, 900 or 3600"),
     limit: int = Query(200, ge=1, le=1000),
-    _: Principal = Depends(current_user),
+    me: Principal = Depends(current_user),
+    session: Session = Depends(get_session),
     runtime: Runtime = Depends(get_runtime),
 ) -> list[S.CandleOut]:
     if interval not in SUPPORTED_INTERVALS:
         raise HTTPException(422, f"interval must be one of {', '.join(map(str, SUPPORTED_INTERVALS))}")
-    rows = runtime.feed.get_candles(symbol.upper(), interval, limit)
+    market = runtime.market_for(default_connection(session, me.workspace_id))
+    rows = market.get_candles(symbol.upper(), interval, limit) if market.knows(symbol) else []
     if not rows:
         raise HTTPException(404, "No data for symbol")
     return [S.CandleOut.model_validate(c, from_attributes=True) for c in rows]
@@ -411,13 +422,23 @@ def system_health(me: Principal = Depends(current_user), session: Session = Depe
     conn = default_connection(session, me.workspace_id)
     broker = runtime.broker(conn)
     policy = get_policy(session, me.workspace_id)
-    sample = runtime.feed.get_quote(runtime.feed.symbols[0]) if runtime.feed.symbols else None
-    age = sample.age_seconds() if sample else None
+    market = runtime.market_for(conn)
+    if market.simulated:
+        sample = runtime.feed.get_quote(runtime.feed.symbols[0]) if runtime.feed.symbols else None
+        age = sample.age_seconds() if sample else None
+        feed = {"simulated": True, "source": "simulated", "last_tick_age_seconds": age,
+                "fresh": age is not None and age <= policy.max_quote_age_seconds}
+    else:
+        live = market.status()
+        age = (utcnow() - live["last_poll_at"]).total_seconds() if live["last_poll_at"] else None
+        # Nothing polled yet (no stock open anywhere) isn't stale; an overdue poll or a problem is.
+        window = max(policy.max_quote_age_seconds, 2 * (live["poll_seconds"] or 0))
+        feed = {**live, "last_tick_age_seconds": age,
+                "fresh": live["problem"] is None and (age is None or age <= window)}
     return {
         "broker": {"connection_id": conn.id, "broker": conn.broker, "mode": conn.mode,
                    "connected": broker.is_connected()},
-        "market_feed": {"simulated": True, "last_tick_age_seconds": age,
-                        "fresh": age is not None and age <= policy.max_quote_age_seconds},
+        "market_feed": feed,
         "risk_engine": {"operational": True, "emergency_stop": policy.emergency_stop},
         "market_loop": getattr(runtime, "loop_status", "not running"),
     }

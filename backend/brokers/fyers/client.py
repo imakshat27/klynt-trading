@@ -23,6 +23,8 @@ from urllib.parse import urlencode
 import httpx
 
 API = "https://api-t1.fyers.in/api/v3"
+DATA = "https://api-t1.fyers.in/data"
+QUOTES_PER_REQUEST = 50  # Standard plan
 IST = timezone(timedelta(hours=5, minutes=30))
 TOKEN_EXPIRED_CODES = {-8, -15, -16, -17}
 REQUEST_TIMEOUT = httpx.Timeout(10, connect=5)
@@ -82,6 +84,8 @@ class RateLimiter:
 
 # Standard plan: transaction + user-info APIs allow 10/s and 200/min. We stay well below both.
 ACCOUNT_LIMITER = RateLimiter(per_second=5, per_minute=120)
+# Data APIs (quotes, history) allow 5/s and 50/min. The daily allowance is handled by DataBudget.
+DATA_LIMITER = RateLimiter(per_second=4, per_minute=40)
 
 
 @dataclass(frozen=True)
@@ -122,6 +126,36 @@ class FyersClient:
         body = self._get("/positions")
         return {"overall": body.get("overall", {}), "positions": body.get("netPositions", [])}
 
+    def orders(self) -> list[dict]:
+        """Today's order book, across every FYERS platform (web, app and API)."""
+        return self._get("/orders").get("orderBook", [])
+
+    def trades(self) -> list[dict]:
+        return self._get("/tradebook").get("tradeBook", [])
+
+    # --- market data (counted against the daily data allowance by the caller) ------------
+
+    def _get_data(self, path: str, params: dict) -> dict:
+        DATA_LIMITER.acquire()
+        try:
+            r = self.http.get(f"{DATA}{path}", params=params, headers=self._headers(), timeout=REQUEST_TIMEOUT)
+        except httpx.HTTPError as exc:
+            raise FyersError(f"FYERS didn't answer {path.strip('/')} in time ({exc.__class__.__name__})") from exc
+        return _parse(r)
+
+    def quotes(self, fyers_symbols: list[str]) -> list[dict]:
+        """Latest quotes, at most 50 symbols per call. Each entry is {n, s, v}."""
+        if len(fyers_symbols) > QUOTES_PER_REQUEST:
+            raise ValueError(f"At most {QUOTES_PER_REQUEST} symbols per quotes request")
+        return self._get_data("/quotes", {"symbols": ",".join(fyers_symbols)}).get("d", [])
+
+    def history(self, fyers_symbol: str, resolution: str, range_from: int, range_to: int) -> list[list]:
+        """Candles as [epoch, open, high, low, close, volume]."""
+        body = self._get_data("/history", {"symbol": fyers_symbol, "resolution": resolution, "date_format": "0",
+                                           "range_from": str(range_from), "range_to": str(range_to),
+                                           "cont_flag": "1"})
+        return body.get("candles", [])
+
     def logout(self) -> None:
         self.limiter.acquire()
         try:
@@ -156,7 +190,9 @@ def _parse(r: httpx.Response) -> dict:
     if not isinstance(body, dict):
         raise FyersError("FYERS returned an unexpected response")
     code = body.get("code")
-    if body.get("s") == "ok" and r.status_code < 400:
+    # Most replies carry s="ok"; the documented quotes and history samples omit it.
+    succeeded = body.get("s") == "ok" or ("s" not in body and code in (None, 200))
+    if succeeded and r.status_code < 400:
         return body
     message = str(body.get("message") or f"FYERS error (HTTP {r.status_code})")
     if code in TOKEN_EXPIRED_CODES or r.status_code == 401:

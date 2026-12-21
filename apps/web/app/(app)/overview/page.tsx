@@ -227,17 +227,21 @@ function SystemLine() {
   if (!health) return <span className="px-3 text-[0.8125rem] text-faint">Checking systems…</span>;
   const problems = [
     !health.broker.connected && "Broker disconnected",
-    !health.market_feed.fresh && "Prices are stale",
+    health.market_feed.problem ?? (!health.market_feed.fresh && "Prices are stale"),
     health.risk_engine.emergency_stop && "Emergency stop on",
     !health.risk_engine.operational && "Risk engine down",
     health.market_loop !== "running" && "Order matching stopped",
   ].filter((x): x is string => Boolean(x));
-  const detail = `Broker: ${health.broker.broker}, ${health.broker.connected ? "connected" : "disconnected"}. Prices: ${
-    health.market_feed.simulated ? "simulated" : "live"
-  }, ${health.market_feed.fresh ? "fresh" : "stale"}. Order matching: ${health.market_loop}.`;
+  const feed = health.market_feed;
+  const prices = feed.simulated
+    ? "simulated"
+    : `live from FYERS${feed.poll_seconds ? `, updated every ${Math.round(feed.poll_seconds)} s` : ""}`;
+  const detail = `Broker: ${health.broker.broker}, ${health.broker.connected ? "connected" : "disconnected"}. Prices: ${prices}, ${
+    feed.fresh ? "fresh" : "stale"
+  }. Order matching: ${health.market_loop}.`;
   return (
     <Link
-      href={problems.length ? "/risk" : "/activity"}
+      href={!problems.length ? "/activity" : health.broker.broker === "fyers" ? "/brokers" : "/risk"}
       title={detail}
       className="flex items-center gap-2 rounded-full px-3 py-1.5 text-[0.8125rem] font-medium hover:bg-accent-soft"
     >

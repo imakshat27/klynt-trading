@@ -1,10 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { Api, ApiError } from "@/lib/api";
 import { fmtPrice, fmtQty, money, num } from "@/lib/format";
 import { notifyTradingChanged } from "@/lib/hooks";
+import { useSession } from "@/lib/session";
 import type { OrderType, Portfolio, Quote, Side } from "@/lib/types";
 
 import { Button, cx, Field, Input, PillGroup, useToast } from "../ui";
@@ -43,6 +45,8 @@ export function OrderTicket({
   focusSignal?: number;
 }) {
   const toast = useToast();
+  const { mode } = useSession();
+  const liveLocked = mode === "live"; // live order placement isn't switched on yet
   const [type, setType] = useState<OrderType>("MARKET");
   const [qty, setQty] = useState("1");
   const [limit, setLimit] = useState("");
@@ -195,7 +199,20 @@ export function OrderTicket({
         </p>
       ) : null}
 
-      <Button type="submit" size="lg" tone={side === "BUY" ? "buy" : "sell"} busy={busy} disabled={!(num(qty) > 0)}>
+      {liveLocked ? (
+        <p className="rounded-2xl bg-danger/10 px-4 py-2.5 text-sm text-danger">
+          You&apos;re in live mode. Placing orders from Klynt isn&apos;t switched on yet. Switch to paper on the{" "}
+          <Link href="/brokers" className="font-semibold underline underline-offset-2">Brokers</Link> page to practise.
+        </p>
+      ) : null}
+
+      <Button
+        type="submit"
+        size="lg"
+        tone={side === "BUY" ? "buy" : "sell"}
+        busy={busy}
+        disabled={liveLocked || !(num(qty) > 0)}
+      >
         {side === "BUY" ? "Buy" : "Sell"} {num(qty) > 0 ? fmtQty(qty) : ""} {symbol}
       </Button>
     </form>

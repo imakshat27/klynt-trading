@@ -4,10 +4,11 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 
 import { PageHeader } from "@/components/app-shell";
 import { DataTable, type Column } from "@/components/data-table";
-import { Button, ConfirmDialog, cx, Empty, Field, Input, Panel, Tag, useToast } from "@/components/ui";
+import { Button, ConfirmDialog, cx, Empty, Field, Input, Panel, PillGroup, Tag, useToast } from "@/components/ui";
 import { Api, ApiError } from "@/lib/api";
 import { dateTime, fmtPrice, fmtQty, money, signedMoney, time, trend } from "@/lib/format";
 import { usePoll } from "@/lib/hooks";
+import { useSession } from "@/lib/session";
 import type { Brokers, FyersAccount, FyersStatus } from "@/lib/types";
 
 const STATUS: Record<FyersStatus, { label: string; tone: "neutral" | "up" | "paper" | "danger" }> = {
@@ -41,7 +42,7 @@ export default function BrokersPage() {
       <PageHeader title="Brokers" />
       <div className="grid gap-[var(--gap)] xl:grid-cols-[26rem_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-[var(--gap)]">
-          <PaperCard brokers={brokers.data} />
+          <ModeCard brokers={brokers.data} />
           <FyersCard fyers={fyers} onChange={brokers.refresh} />
         </div>
         <div className="flex min-w-0 flex-col gap-[var(--gap)]">
@@ -56,19 +57,101 @@ export default function BrokersPage() {
   );
 }
 
-/* ------------------------------------------------------------------ Paper */
+/* ------------------------------------------------------------------ Mode */
 
-function PaperCard({ brokers }: { brokers: Brokers | undefined }) {
-  const paper = brokers?.connections.find((c) => c.broker === "paper");
+/**
+ * Paper or live, side by side. Going live needs a logged-in FYERS account and the word LIVE typed
+ * in; going back to paper is one click. The page reloads after a switch so nothing on screen mixes
+ * simulated and real prices.
+ */
+function ModeCard({ brokers }: { brokers: Brokers | undefined }) {
+  const toast = useToast();
+  const { health } = useSession();
+  const [asking, setAsking] = useState(false);
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  if (!brokers) return <Panel title="Trading mode"><div className="h-24 animate-pulse rounded-xl bg-sunken/60" /></Panel>;
+
+  const live = brokers.connections.some((c) => c.broker === "fyers" && c.is_default);
+  const canGoLive = brokers.fyers.status === "connected";
+  const feed = health?.market_feed;
+
+  async function switchTo(mode: "paper" | "live") {
+    setBusy(true);
+    try {
+      await Api.setMode(mode, mode === "live" ? typed : undefined);
+      window.location.reload();
+    } catch (err) {
+      toast({ tone: "danger", title: "Couldn't switch mode", body: (err as Error).message });
+      setBusy(false);
+    }
+  }
+
   return (
-    <Panel
-      title="Paper trading"
-      actions={paper?.is_default ? <Tag tone="paper">Takes your orders</Tag> : null}
-    >
-      <p className="text-sm text-muted">
-        Practice money and simulated prices. Every order you place in Klynt goes here, so nothing you do can
-        touch real money.
-      </p>
+    <Panel title="Trading mode" actions={live ? <Tag tone="danger">Live</Tag> : <Tag tone="paper">Paper</Tag>}>
+      <div className="flex flex-col gap-4">
+        <PillGroup
+          label="Trading mode"
+          className="w-full"
+          value={live ? "live" : "paper"}
+          tones={{ paper: "bg-paper-soft text-paper", live: "bg-danger text-white" }}
+          options={[
+            { value: "paper", label: "Paper" },
+            { value: "live", label: "Live" },
+          ]}
+          onChange={(v) => {
+            if (v === "paper" && live) void switchTo("paper");
+            if (v === "live" && !live) {
+              if (canGoLive) {
+                setTyped("");
+                setAsking(true);
+              } else {
+                toast({ tone: "neutral", title: "Log in to FYERS first", body: "Live mode shows your real FYERS account." });
+              }
+            }
+          }}
+        />
+        {live ? (
+          <p className="text-sm text-muted">
+            Real prices and your real FYERS account. Placing orders from Klynt isn&apos;t switched on yet, so you
+            can look but not trade here.
+            {feed?.poll_seconds ? (
+              <>
+                {" "}Prices update about every {Math.round(feed.poll_seconds)} seconds, paced so FYERS&apos; daily
+                allowance lasts the whole session ({feed.requests_used_today?.toLocaleString("en-IN")} of{" "}
+                {feed.daily_limit?.toLocaleString("en-IN")} requests used today).
+              </>
+            ) : null}
+          </p>
+        ) : (
+          <p className="text-sm text-muted">
+            Practice money and simulated prices. Every order you place in Klynt goes here, so nothing you do can
+            touch real money.
+          </p>
+        )}
+      </div>
+
+      <ConfirmDialog
+        open={asking}
+        title="Switch to live?"
+        confirmLabel="Switch to live"
+        tone="danger-solid"
+        busy={busy}
+        confirmDisabled={typed.trim() !== "LIVE"}
+        onConfirm={() => switchTo("live")}
+        onCancel={() => setAsking(false)}
+      >
+        <p>
+          Klynt will show real FYERS prices and your real funds, holdings and positions. Orders stay switched off
+          for now. Your paper account is kept, and you can switch back any time.
+        </p>
+        <div className="mt-4">
+          <Field label="Type LIVE to confirm">
+            <Input value={typed} onChange={(e) => setTyped(e.target.value)} autoFocus spellCheck={false} autoComplete="off" />
+          </Field>
+        </div>
+      </ConfirmDialog>
     </Panel>
   );
 }

@@ -23,7 +23,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from backend.brokers.fyers.client import (
@@ -36,7 +36,7 @@ from backend.brokers.fyers.client import (
 from backend.core.crypto import decrypt_json, encrypt_json
 from backend.core.database import utcnow
 from backend.core.domain import ExecutionMode
-from backend.core.models import BrokerConnection
+from backend.core.models import BrokerApiUsage, BrokerConnection, DailyEquity, Order
 
 BROKER = "fyers"
 APP_ID_RE = re.compile(r"^[A-Z0-9]{6,20}-\d{3}$")
@@ -173,11 +173,36 @@ def disconnect(session: Session, workspace_id: str, http: httpx.Client) -> None:
     _ACCOUNTS.pop(conn.id, None)
 
 
-def remove(session: Session, workspace_id: str, http: httpx.Client) -> None:
+def set_mode(session: Session, workspace_id: str, mode: ExecutionMode) -> BrokerConnection:
+    """Choose where orders and prices come from: paper (simulated) or live (FYERS).
+    Exactly one connection is the workspace default."""
+    paper = session.scalars(select(BrokerConnection).where(
+        BrokerConnection.workspace_id == workspace_id, BrokerConnection.broker == "paper")).first()
+    target = paper if mode == ExecutionMode.PAPER else get_connection(session, workspace_id)
+    if target is None:
+        raise FyersNotConnected("Connect FYERS first" if mode == ExecutionMode.LIVE else "No paper account")
+    if mode == ExecutionMode.LIVE and status(target)["status"] != CONNECTED:
+        raise FyersNotConnected("Log in to FYERS before switching to live")
+    for conn in session.scalars(select(BrokerConnection).where(BrokerConnection.workspace_id == workspace_id)):
+        conn.is_default = conn.id == target.id
+    session.flush()
+    return target
+
+
+def remove(session: Session, workspace_id: str, http: httpx.Client) -> str | None:
+    """Forget the FYERS connection. Returns its id, or None if there was none."""
     conn = get_connection(session, workspace_id)
-    if conn is not None:
-        disconnect(session, workspace_id, http)
-        session.delete(conn)
+    if conn is None:
+        return None
+    if session.scalars(select(Order.id).where(Order.connection_id == conn.id)).first():
+        raise FyersNotConnected("FYERS has order history in Klynt, so it can't be removed. Log out instead.")
+    if conn.is_default:  # never leave the workspace pointing at a connection that's gone
+        set_mode(session, workspace_id, ExecutionMode.PAPER)
+    disconnect(session, workspace_id, http)
+    for model in (DailyEquity, BrokerApiUsage):
+        session.execute(delete(model).where(model.connection_id == conn.id))
+    session.delete(conn)
+    return conn.id
 
 
 # --- read-only account view -------------------------------------------------------------
@@ -305,6 +330,7 @@ def _normalise(funds: list[dict] | None, holdings: dict | None, positions: dict 
         symbol, exchange = _split_symbol(h.get("symbol", ""))
         held.append({
             "symbol": symbol, "exchange": exchange, "quantity": _d(h.get("remainingQuantity", h.get("quantity"))),
+            "start_quantity": _d(h.get("quantity")),  # held at the start of the day
             "average_price": _d(h.get("costPrice")), "last_price": _d(h.get("ltp")),
             "market_value": _d(h.get("marketVal")), "pnl": _d(h.get("pl")),
         })

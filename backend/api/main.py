@@ -3,6 +3,7 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import JSONResponse
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from opentelemetry.sdk.resources import Resource
@@ -11,13 +12,16 @@ from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from prometheus_fastapi_instrumentator import Instrumentator
 from redis import Redis
 from redis.exceptions import RedisError
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from backend.api.routes import router
+from backend.brokers.base.adapter import BrokerError
+from backend.brokers.fyers.instruments import sync_instruments
 from backend.brokers.fyers.routes import router as fyers_router
 from backend.core.config import settings
 from backend.core.database import SessionLocal, engine, session_scope
+from backend.core.models import BrokerConnection
 from backend.core.runtime import Runtime
 from backend.events.outbox import publish_pending
 from backend.execution.service import ExecutionService
@@ -62,16 +66,37 @@ async def _market_loop(runtime: Runtime) -> None:
         await asyncio.sleep(settings.market_tick_seconds)
 
 
+def _sync_fyers_instruments(runtime: Runtime) -> None:
+    """Load FYERS' NSE stock list once a day while a FYERS connection exists."""
+    with session_scope(runtime.session_factory) as s:
+        has_fyers = s.scalars(select(BrokerConnection.id).where(BrokerConnection.broker == "fyers")).first()
+    if has_fyers:
+        sync_instruments(runtime.session_factory, runtime.http)
+
+
+async def _instrument_loop(runtime: Runtime) -> None:
+    while True:
+        try:
+            await asyncio.to_thread(_sync_fyers_instruments, runtime)
+        except Exception:
+            logger.exception("FYERS symbol master sync failed; keeping the previous list")
+        await asyncio.sleep(6 * 3600)
+
+
 def create_app(runtime: Runtime | None = None, *, run_market_loop: bool | None = None) -> FastAPI:
     run_loop = settings.simulated_market if run_market_loop is None else run_market_loop
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        app.state.runtime = runtime or Runtime(SessionLocal)
-        app.state.runtime.hub.bind(asyncio.get_running_loop())
-        task = asyncio.create_task(_market_loop(app.state.runtime)) if run_loop else None
+        rt = app.state.runtime = runtime or Runtime(SessionLocal)
+        rt.hub.bind(asyncio.get_running_loop())
+        # Live (FYERS) prices go only to browsers following that connection.
+        rt.live_quote_sink = lambda source, quotes: rt.hub.publish_quotes(
+            [quote_payload(q) for q in quotes], source=source)
+        rt.start_live_polling = run_loop
+        tasks = [asyncio.create_task(_market_loop(rt)), asyncio.create_task(_instrument_loop(rt))] if run_loop else []
         yield
-        if task:
+        for task in tasks:
             task.cancel()
 
     app = FastAPI(
@@ -87,6 +112,11 @@ def create_app(runtime: Runtime | None = None, *, run_market_loop: bool | None =
     app.router.routes.extend(router.routes)
     app.router.routes.extend(stream_router.routes)
     app.router.routes.extend(fyers_router.routes)
+
+    @app.exception_handler(BrokerError)
+    async def broker_unavailable(_request, exc: BrokerError):
+        # e.g. the FYERS login expired, or FYERS hasn't sent funds yet: say so plainly.
+        return JSONResponse({"detail": str(exc)}, status_code=503)
 
     @app.get("/api/health")
     def health() -> dict[str, str]:

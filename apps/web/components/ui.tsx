@@ -312,6 +312,7 @@ export function ConfirmDialog({
   confirmLabel,
   tone = "primary",
   busy,
+  confirmDisabled,
   onConfirm,
   onCancel,
 }: {
@@ -321,6 +322,8 @@ export function ConfirmDialog({
   confirmLabel: string;
   tone?: Tone;
   busy?: boolean;
+  /** e.g. until the user has typed a confirmation word */
+  confirmDisabled?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -346,7 +349,7 @@ export function ConfirmDialog({
         <Button tone="ghost" onClick={onCancel}>
           Cancel
         </Button>
-        <Button tone={tone} onClick={onConfirm} busy={busy} autoFocus>
+        <Button tone={tone} onClick={onConfirm} busy={busy} disabled={confirmDisabled} autoFocus={!confirmDisabled}>
           {confirmLabel}
         </Button>
       </div>
