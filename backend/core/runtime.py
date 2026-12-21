@@ -45,6 +45,7 @@ class Runtime:
         self._markets: dict = {}  # live market data per FYERS connection
         # Set by the app at startup: pushes live quotes to the browsers following that connection.
         self.live_quote_sink: Callable[[str, list], None] = lambda source, quotes: None
+        self.live_tracked_at: dict[str, float] = {}  # when each live connection's orders were last read
         self.start_live_polling = False  # the app turns this on; tests poll by hand
         # Outbound calls to brokers (FYERS). One pooled client; tests swap in a mock transport.
         self.http = httpx.Client(timeout=10, follow_redirects=False,

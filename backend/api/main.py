@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
@@ -21,7 +22,8 @@ from backend.brokers.fyers.instruments import sync_instruments
 from backend.brokers.fyers.routes import router as fyers_router
 from backend.core.config import settings
 from backend.core.database import SessionLocal, engine, session_scope
-from backend.core.models import BrokerConnection
+from backend.core.domain import ExecutionMode, OrderStatus
+from backend.core.models import BrokerConnection, Order
 from backend.core.runtime import Runtime
 from backend.events.outbox import publish_pending
 from backend.execution.service import ExecutionService
@@ -45,6 +47,7 @@ def market_cycle(runtime: Runtime) -> None:
     for conn, broker in runtime.paper_brokers():
         if broker.match_open_orders():
             service.reconcile(conn.workspace_id, conn.id)
+    track_live_orders(runtime, service)
     with session_scope(runtime.session_factory) as s:
         # Relay committed events: browsers of that workspace hear about fills straight away.
         # Notification workers (Telegram) subscribe here in Phase 2.
@@ -53,6 +56,29 @@ def market_cycle(runtime: Runtime) -> None:
             runtime.hub.publish_event(env)
 
         publish_pending(s, deliver)
+
+
+LIVE_TRACK_SECONDS = 5.0
+
+
+def track_live_orders(runtime: Runtime, service: ExecutionService, now: float | None = None) -> None:
+    """Live orders fill at the exchange, not in Klynt. While a live connection has working orders,
+    read its order book every few seconds so statuses and fills show up here."""
+    now = time.monotonic() if now is None else now
+    working = [s.value for s in OrderStatus if s.is_working]
+    with session_scope(runtime.session_factory) as s:
+        rows = s.execute(
+            select(Order.workspace_id, Order.connection_id).where(
+                Order.mode == ExecutionMode.LIVE.value, Order.status.in_(working)).distinct()
+        ).all()
+    for workspace_id, connection_id in rows:
+        if now - runtime.live_tracked_at.get(connection_id, -1e9) < LIVE_TRACK_SECONDS:
+            continue
+        runtime.live_tracked_at[connection_id] = now
+        try:
+            service.reconcile(workspace_id, connection_id)
+        except BrokerError as exc:  # e.g. the FYERS login expired; try again next round
+            logger.warning("Couldn't check live orders: %s", exc)
 
 
 async def _market_loop(runtime: Runtime) -> None:

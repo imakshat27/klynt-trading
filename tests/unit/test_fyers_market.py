@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import pytest
 
-from backend.brokers.fyers.broker import merge_positions, to_broker_order
+from backend.brokers.fyers.broker import merge_positions, order_tag, to_broker_order
 from backend.brokers.fyers.instruments import klynt_symbol, parse_master
 from backend.brokers.fyers.market import (
     CHART_RESERVE,
@@ -124,8 +124,22 @@ def test_selling_a_whole_holding_leaves_nothing_open():
 
 
 def test_order_book_rows_map_to_klynt_statuses():
+    tag = order_tag("web-abc123")
     row = {"id": "23080400000001", "symbol": "NSE:SBIN-EQ", "side": -1, "type": 1, "qty": 5, "filledQty": 2,
-           "limitPrice": 600, "stopPrice": 0, "status": 6, "tradedPrice": 600, "orderTag": "1:abc123"}
-    o = to_broker_order(row)
-    assert (o.symbol, o.side, o.status, o.client_order_id) == ("SBIN", Side.SELL, OrderStatus.PARTIALLY_FILLED, "abc123")
+           "limitPrice": 600, "stopPrice": 0, "status": 6, "tradedPrice": 600, "orderTag": f"1:{tag}"}
+    trades = [{"orderNumber": "23080400000001", "tradeNumber": "T1", "tradedQty": 2, "tradePrice": 600,
+               "orderDateTime": "21-Dec-2026 10:15:00"},
+              {"orderNumber": "someone-else", "tradeNumber": "T2", "tradedQty": 9, "tradePrice": 1}]
+    o = to_broker_order(row, {tag: "web-abc123"}, trades)
+    assert (o.symbol, o.side, o.status, o.client_order_id) == ("SBIN", Side.SELL, OrderStatus.PARTIALLY_FILLED,
+                                                              "web-abc123")
     assert o.trigger_price is None and o.limit_price == 600
+    assert [(f.broker_execution_id, f.quantity) for f in o.fills] == [("fyers-T1", 2)]
+    assert o.fills[0].executed_at.hour == 4  # 10:15 IST is 04:45 UTC
+    assert to_broker_order(row).client_order_id is None  # not one of Klynt's: placed elsewhere
+
+
+def test_order_tags_fit_fyers_rules():
+    tag = order_tag("cid_" + "f" * 32)
+    assert tag.isalnum() and 1 <= len(tag) <= 30
+    assert tag == order_tag("cid_" + "f" * 32) and tag != order_tag("cid_other")
