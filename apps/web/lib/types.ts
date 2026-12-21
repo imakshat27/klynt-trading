@@ -176,3 +176,55 @@ export interface OrderInput {
   trigger_price?: Decimal;
   client_order_id?: string;
 }
+
+export type FyersStatus = "not_configured" | "needs_login" | "connected" | "expired";
+
+export interface BrokerConnection {
+  id: string;
+  broker: string;
+  mode: "paper" | "live";
+  label: string;
+  is_default: boolean;
+}
+
+export interface Brokers {
+  connections: BrokerConnection[];
+  fyers: {
+    broker: "fyers";
+    status: FyersStatus;
+    app_id: string | null;
+    connected_as: string | null;
+    token_expires_at: string | null;
+    /** Register this exact URL as the app's Redirect URL in the FYERS API dashboard. */
+    redirect_uri: string;
+  };
+}
+
+export interface FyersAccount {
+  funds: { available: Decimal; utilized: Decimal; total: Decimal; realized_pnl: Decimal };
+  holdings: {
+    symbol: string;
+    exchange: string;
+    quantity: Decimal;
+    average_price: Decimal;
+    last_price: Decimal;
+    market_value: Decimal;
+    pnl: Decimal;
+  }[];
+  holdings_value: Decimal;
+  holdings_invested: Decimal;
+  holdings_pnl: Decimal;
+  positions: {
+    symbol: string;
+    exchange: string;
+    product: string | null;
+    quantity: Decimal;
+    average_price: Decimal;
+    last_price: Decimal;
+    realized_pnl: Decimal;
+    unrealized_pnl: Decimal;
+    pnl: Decimal;
+  }[];
+  positions_pnl: Decimal;
+  fetched_at: string;
+}

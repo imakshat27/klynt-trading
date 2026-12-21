@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     # Extra page origins allowed to open the live stream, e.g. ["http://localhost:3000"] when the
     # web dev server and API run on different ports. Same-host pages are always allowed.
     stream_allowed_origins: list[str] = []
+    # Public address of this Klynt, e.g. https://klynt.example.com. Used to build the FYERS
+    # redirect URL; when unset it is worked out from the request (works behind Caddy).
+    public_url: str | None = None
 
     @property
     def database_url(self) -> URL:

@@ -21,6 +21,8 @@ x-prod-backend: &prod-backend
     KLYNT_SETUP_TOKEN: ${KLYNT_SETUP_TOKEN:?Set KLYNT_SETUP_TOKEN in the server env file}
     COOKIE_SECURE: ${COOKIE_SECURE:-true}
     SIMULATED_MARKET: ${SIMULATED_MARKET:-true}
+    # Optional: e.g. https://klynt.example.com. Unset, the FYERS redirect URL comes from the request.
+    PUBLIC_URL: ${PUBLIC_URL:-}
 
 services:
   postgres:

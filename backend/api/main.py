@@ -15,6 +15,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from backend.api.routes import router
+from backend.brokers.fyers.routes import router as fyers_router
 from backend.core.config import settings
 from backend.core.database import SessionLocal, engine, session_scope
 from backend.core.runtime import Runtime
@@ -85,6 +86,7 @@ def create_app(runtime: Runtime | None = None, *, run_market_loop: bool | None =
     # routers in an object prometheus-fastapi-instrumentator 7.1 cannot read (no `.path`).
     app.router.routes.extend(router.routes)
     app.router.routes.extend(stream_router.routes)
+    app.router.routes.extend(fyers_router.routes)
 
     @app.get("/api/health")
     def health() -> dict[str, str]:
