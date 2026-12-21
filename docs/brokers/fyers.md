@@ -35,8 +35,15 @@ FYERS uses the OAuth authorization-code flow:
 
 FYERS blocks an account from its API for the rest of the day if it exceeds the per-minute
 limit more than three times. Klynt stays far below the Standard plan's limits: at most
-5 requests a second and 120 a minute, and the account view is cached for 5 seconds and
-refreshed every 15.
+5 requests a second and 120 a minute. Holdings and positions are reused for 5 seconds and
+funds for 30, and the page refreshes every 15.
+
+## Slow answers
+
+FYERS' funds endpoint can take more than 10 seconds to answer (its own SDK sets no timeout).
+So funds, holdings and positions each refresh in the background, and the page shows whatever is
+ready. Funds gets up to 30 seconds; the other reads get 10 seconds and one retry. Reads are safe
+to retry. Orders never will be: a retried order can be placed twice.
 
 ## What FYERS' API terms mean for Klynt
 

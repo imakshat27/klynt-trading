@@ -26,6 +26,8 @@ API = "https://api-t1.fyers.in/api/v3"
 IST = timezone(timedelta(hours=5, minutes=30))
 TOKEN_EXPIRED_CODES = {-8, -15, -16, -17}
 REQUEST_TIMEOUT = httpx.Timeout(10, connect=5)
+# FYERS' funds endpoint can take well over 10 s to answer (its own SDK sets no timeout at all).
+SLOW_TIMEOUT = httpx.Timeout(30, connect=5)
 
 
 class FyersError(Exception):
@@ -93,14 +95,14 @@ class FyersClient:
         # The same headers FYERS' official SDK sends.
         return {"Authorization": f"{self.app_id}:{self.access_token}", "Content-Type": "application/json", "version": "3"}
 
-    def _get(self, path: str) -> dict:
-        """GET with one retry. Reads are safe to repeat; a common cause of a timeout is a pooled
-        connection the network dropped while idle, and the retry gets a fresh one."""
+    def _get(self, path: str, timeout: httpx.Timeout = REQUEST_TIMEOUT, attempts: int = 2) -> dict:
+        """GET, retried once by default. Reads are safe to repeat; a common cause of a timeout is a
+        pooled connection the network dropped while idle, and the retry gets a fresh one."""
         last: httpx.HTTPError | None = None
-        for _ in range(2):
+        for _ in range(attempts):
             self.limiter.acquire()
             try:
-                return _parse(self.http.get(f"{API}{path}", headers=self._headers(), timeout=REQUEST_TIMEOUT))
+                return _parse(self.http.get(f"{API}{path}", headers=self._headers(), timeout=timeout))
             except (httpx.TimeoutException, httpx.NetworkError) as exc:
                 last = exc
         raise FyersError(f"FYERS didn't answer {path.strip('/')} in time ({last.__class__.__name__})") from last
@@ -109,7 +111,8 @@ class FyersClient:
         return self._get("/profile").get("data", {})
 
     def funds(self) -> list[dict]:
-        return self._get("/funds").get("fund_limit", [])
+        # Slow, not flaky: one long wait beats two short ones.
+        return self._get("/funds", timeout=SLOW_TIMEOUT, attempts=1).get("fund_limit", [])
 
     def holdings(self) -> dict:
         body = self._get("/holdings")

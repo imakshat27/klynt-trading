@@ -4,6 +4,8 @@ No test talks to the real FYERS: the fake answers with the response shapes from 
 """
 
 import json
+import threading
+import time
 from urllib.parse import parse_qs, urlparse
 
 import httpx
@@ -24,6 +26,7 @@ class FakeFyers:
         self.calls: list[httpx.Request] = []
         self.token_valid = True
         self.holdings_timeouts = 0  # how many /holdings calls time out before one succeeds
+        self.funds_gate: threading.Event | None = None  # when set up, /funds waits for it
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.calls.append(request)
@@ -38,6 +41,8 @@ class FakeFyers:
         if path.endswith("/profile"):
             return httpx.Response(200, json={"s": "ok", "code": 200, "message": "",
                                              "data": {"name": "TEST USER", "PAN": "FYxxxxxx0S"}})
+        if path.endswith("/funds") and self.funds_gate is not None:
+            self.funds_gate.wait(5)
         if path.endswith("/funds"):
             return httpx.Response(200, json={"s": "ok", "code": 200, "message": "", "fund_limit": [
                 {"id": 1, "title": "Total Balance", "equityAmount": 58.15, "commodityAmount": 0},
@@ -69,7 +74,7 @@ class FakeFyers:
 def fake(authed):
     fake = FakeFyers()
     authed.app.state.runtime.http = httpx.Client(transport=httpx.MockTransport(fake))
-    fyers_service._SNAPSHOTS.clear()
+    fyers_service._ACCOUNTS.clear()
     fyers_client.ACCOUNT_LIMITER._calls.clear()
     return fake
 
@@ -194,3 +199,20 @@ def test_one_failing_part_does_not_hide_the_rest(authed, fake):
     assert "holdings" in acct["unavailable"] and "in time" in acct["unavailable"]["holdings"]
     assert acct["funds"]["available"] == "57.85" and acct["positions"][0]["symbol"] == "SBIN"
     assert acct["holdings"] == []
+
+
+def test_slow_funds_do_not_hold_up_the_rest(authed, fake, monkeypatch):
+    monkeypatch.setattr(fyers_service, "FIRST_LOAD_WAIT_SECONDS", 0.5)
+    _connect(authed)
+    fake.funds_gate = threading.Event()
+    first = authed.get("/api/v1/brokers/fyers/account").json()
+    assert first["funds"] is None and "taking a while" in first["unavailable"]["funds"]
+    assert first["positions"][0]["symbol"] == "SBIN"
+
+    fake.funds_gate.set()  # FYERS finally answers
+    for _ in range(50):
+        later = authed.get("/api/v1/brokers/fyers/account").json()
+        if later["funds"]:
+            break
+        time.sleep(0.05)
+    assert later["funds"]["available"] == "57.85" and later["unavailable"] == {}
