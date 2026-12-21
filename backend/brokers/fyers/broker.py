@@ -73,7 +73,11 @@ def _when(text: str | None) -> datetime:
         return utcnow()
 
 
-def order_body(order: OrderRequest, *, after_hours: bool) -> dict:
+MARKET_CLOSED = ("The market is closed. FYERS only takes orders through its API during market hours, "
+                 "9:15 to 3:30 on trading days, so place this order then.")
+
+
+def order_body(order: OrderRequest) -> dict:
     return {
         "symbol": fyers_symbol(order.symbol),
         "qty": int(order.quantity),
@@ -84,7 +88,7 @@ def order_body(order: OrderRequest, *, after_hours: bool) -> dict:
         "stopPrice": float(order.trigger_price or 0),
         "validity": "DAY",
         "disclosedQty": 0,
-        "offlineOrder": after_hours,  # an after-market order: sent to the exchange at the next open
+        "offlineOrder": False,  # FYERS' API refuses after-market orders ("AMO ... not supported via API")
         "stopLoss": 0,
         "takeProfit": 0,
         "orderTag": order_tag(order.client_order_id),
@@ -260,7 +264,9 @@ class FyersBroker(BrokerAdapter):
 
     def place_order(self, order: OrderRequest) -> BrokerOrder:
         client = self._client()
-        body = order_body(order, after_hours=not is_market_open(utcnow()))
+        if not is_market_open(utcnow()):
+            raise BrokerRejected(MARKET_CLOSED)  # refused here: sending it would only be rejected by FYERS
+        body = order_body(order)
         broker_order_id = self._call(lambda: client.place_order(body))
         pending = BrokerOrder(
             broker_order_id=broker_order_id, client_order_id=order.client_order_id, symbol=order.symbol,

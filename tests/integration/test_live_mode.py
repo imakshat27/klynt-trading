@@ -237,11 +237,17 @@ def test_a_live_order_goes_to_fyers(authed, live):
     assert order["broker_order_id"] in live.book
 
 
-def test_intraday_and_after_hours(authed, live, monkeypatch):
-    monkeypatch.setattr(fyers_broker, "is_market_open", lambda now: False)
+def test_intraday_orders(authed, live):
     assert _buy(authed, product="INTRADAY").status_code == 201
-    sent = json.loads(live.posts()[0].content)
-    assert sent["productType"] == "INTRADAY" and sent["offlineOrder"] is True
+    assert json.loads(live.posts()[0].content)["productType"] == "INTRADAY"
+
+
+def test_no_orders_outside_market_hours(authed, live, monkeypatch):
+    """FYERS' API refuses after-market orders, so Klynt doesn't send them."""
+    monkeypatch.setattr(fyers_broker, "is_market_open", lambda now: False)
+    order = _buy(authed).json()
+    assert order["status"] == "REJECTED" and "market is closed" in order["rejection_reason"]
+    assert live.posts() == []
 
 
 def test_fills_are_tracked(authed, live):
