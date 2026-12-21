@@ -131,6 +131,11 @@ class SimulatedFeed:
     def symbols(self) -> list[str]:
         return sorted(self._quotes)
 
+    simulated = True  # a MarketData source whose prices are not real
+
+    def knows(self, symbol: str) -> bool:
+        return symbol.upper() in self._quotes
+
     def get_quote(self, symbol: str) -> Quote | None:
         with self._lock:
             quote = self._quotes.get(symbol)
