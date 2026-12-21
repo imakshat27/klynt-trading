@@ -45,6 +45,13 @@ class OrderStatus(StrEnum):
         )
 
 
+class Product(StrEnum):
+    """How a live order is held. Paper orders ignore it."""
+
+    DELIVERY = "CNC"  # bought shares go to your demat account
+    INTRADAY = "INTRADAY"  # must be closed the same day; the broker squares it off if not
+
+
 class OrderOrigin(StrEnum):
     """Who originated an order. PRD 8.5: every trade must be attributable."""
 

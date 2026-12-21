@@ -6,7 +6,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_serializer
 
-from backend.core.domain import OrderOrigin, OrderType, Side
+from backend.core.domain import OrderOrigin, OrderType, Product, Side
 
 PositiveDecimal = Annotated[Decimal, Field(gt=0, max_digits=20, decimal_places=8)]
 
@@ -116,6 +116,7 @@ class OrderIn(BaseModel):
     trigger_price: PositiveDecimal | None = None
     client_order_id: Annotated[str, Field(min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")] | None = None
     connection_id: str | None = None
+    product: Product = Product.DELIVERY  # used by live orders; paper ignores it
 
 
 class OrderModify(BaseModel):
@@ -138,6 +139,7 @@ class OrderOut(DecimalOut):
     quantity: Decimal
     limit_price: Decimal | None
     trigger_price: Decimal | None
+    product: str | None = None
     status: str
     broker_order_id: str | None
     filled_quantity: Decimal

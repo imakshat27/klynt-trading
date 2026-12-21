@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 
-from backend.core.domain import OrderStatus, OrderType, Side
+from backend.core.domain import OrderStatus, OrderType, Product, Side
 from backend.market_data.feed import Quote
 
 
@@ -53,6 +53,7 @@ class OrderRequest:
     quantity: Decimal
     limit_price: Decimal | None = None
     trigger_price: Decimal | None = None
+    product: Product = Product.DELIVERY  # live brokers only
 
 
 @dataclass(frozen=True)
