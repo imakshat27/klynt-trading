@@ -310,31 +310,49 @@ function FyersAccountView({ onExpired }: { onExpired: () => Promise<void> }) {
           <span className="text-xs text-faint">{a ? `Updated ${time(a.fetched_at)} · view only` : "Loading…"}</span>
         </div>
         <div className="mt-3 grid grid-cols-2 gap-2 rounded-field layer-well p-2 sm:grid-cols-4">
-          <Figure label="Available">{a ? money(a.funds.available) : "—"}</Figure>
-          <Figure label="Used margin">{a ? money(a.funds.utilized) : "—"}</Figure>
+          <Figure label="Available">{a?.funds ? money(a.funds.available) : "—"}</Figure>
+          <Figure label="Used margin">{a?.funds ? money(a.funds.utilized) : "—"}</Figure>
           <Figure label="Holdings value">{a ? money(a.holdings_value) : "—"}</Figure>
           <Figure label="Holdings P&L">{a ? pnl(a.holdings_pnl) : "—"}</Figure>
         </div>
+        {a?.unavailable.funds ? <Missing what="Funds" reason={a.unavailable.funds} /> : null}
       </section>
 
       <Panel title="Holdings" actions={a ? <span className="text-xs text-faint">{a.holdings.length} stocks</span> : null}>
-        <DataTable
-          columns={HOLDING_COLUMNS}
-          rows={a?.holdings}
-          rowKey={(h) => `${h.exchange}:${h.symbol}`}
-          empty={<Empty title="No holdings">Stocks you buy for delivery on FYERS appear here.</Empty>}
-        />
+        {a?.unavailable.holdings ? (
+          <Missing what="Holdings" reason={a.unavailable.holdings} />
+        ) : (
+          <DataTable
+            columns={HOLDING_COLUMNS}
+            rows={a?.holdings}
+            rowKey={(h) => `${h.exchange}:${h.symbol}`}
+            empty={<Empty title="No holdings">Stocks you buy for delivery on FYERS appear here.</Empty>}
+          />
+        )}
       </Panel>
 
       <Panel title="Today's positions" actions={a ? pnl(a.positions_pnl) : null}>
-        <DataTable
-          columns={POSITION_COLUMNS}
-          rows={a?.positions}
-          rowKey={(p) => `${p.exchange}:${p.symbol}:${p.product}`}
-          empty={<Empty title="No positions today">Intraday and F&O trades you take on FYERS today appear here.</Empty>}
-        />
+        {a?.unavailable.positions ? (
+          <Missing what="Positions" reason={a.unavailable.positions} />
+        ) : (
+          <DataTable
+            columns={POSITION_COLUMNS}
+            rows={a?.positions}
+            rowKey={(p) => `${p.exchange}:${p.symbol}:${p.product}`}
+            empty={<Empty title="No positions today">Intraday and F&O trades you take on FYERS today appear here.</Empty>}
+          />
+        )}
       </Panel>
     </>
+  );
+}
+
+/** One part of the account FYERS didn't return this time. The rest still shows. */
+function Missing({ what, reason }: { what: string; reason: string }) {
+  return (
+    <p role="status" className="mb-3 rounded-field bg-paper-soft px-3 py-2 text-sm text-paper">
+      {what} didn&apos;t load from FYERS just now: {reason}. Klynt tries again in a few seconds.
+    </p>
   );
 }
 

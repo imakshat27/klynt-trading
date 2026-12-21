@@ -201,7 +201,7 @@ export interface Brokers {
 }
 
 export interface FyersAccount {
-  funds: { available: Decimal; utilized: Decimal; total: Decimal; realized_pnl: Decimal };
+  funds: { available: Decimal; utilized: Decimal; total: Decimal; realized_pnl: Decimal } | null;
   holdings: {
     symbol: string;
     exchange: string;
@@ -227,4 +227,6 @@ export interface FyersAccount {
   }[];
   positions_pnl: Decimal;
   fetched_at: string;
+  /** Parts FYERS couldn't provide this time, with the reason. */
+  unavailable: Partial<Record<"funds" | "holdings" | "positions", string>>;
 }
