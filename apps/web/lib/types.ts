@@ -162,7 +162,18 @@ export interface AuditEvent {
 
 export interface SystemHealth {
   broker: { connection_id: string; broker: string; mode: string; connected: boolean };
-  market_feed: { simulated: boolean; last_tick_age_seconds: number | null; fresh: boolean };
+  market_feed: {
+    simulated: boolean;
+    source: "simulated" | "fyers";
+    last_tick_age_seconds: number | null;
+    fresh: boolean;
+    /** Live only: seconds between price updates, paced to last the trading day. */
+    poll_seconds?: number | null;
+    requests_used_today?: number;
+    daily_limit?: number;
+    /** Live only: why prices may be stale, in plain words. */
+    problem?: string | null;
+  };
   risk_engine: { operational: boolean; emergency_stop: boolean };
   market_loop: string;
 }

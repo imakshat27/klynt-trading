@@ -128,4 +128,6 @@ export const Api = {
   fyersLogout: () => api<void>(`${v1}/brokers/fyers/logout`, { method: "POST" }),
   removeFyers: () => api<void>(`${v1}/brokers/fyers`, { method: "DELETE" }),
   fyersAccount: () => api<FyersAccount>(`${v1}/brokers/fyers/account`),
+  setMode: (mode: "paper" | "live", confirm?: string) =>
+    api<{ mode: "paper" | "live"; connection_id: string }>(`${v1}/brokers/mode`, { method: "POST", json: { mode, confirm } }),
 };
