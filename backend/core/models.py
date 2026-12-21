@@ -231,3 +231,16 @@ class DailyEquity(Base):
     trading_date: Mapped[str] = mapped_column(String(10), primary_key=True)  # exchange-local date
     opening_equity: Mapped[Decimal] = mapped_column(Money)
     recorded_at: Mapped[datetime] = _created()
+
+
+class BrokerApiUsage(Base):
+    """Requests made to a broker's rate-limited APIs per trading day, so a daily allowance
+    (FYERS: 5,000 market-data requests) survives restarts and redeploys."""
+
+    __tablename__ = "broker_api_usage"
+
+    connection_id: Mapped[str] = mapped_column(ForeignKey("broker_connections.id", ondelete="CASCADE"),
+                                               primary_key=True)
+    trading_date: Mapped[str] = mapped_column(String(10), primary_key=True)  # exchange-local date
+    bucket: Mapped[str] = mapped_column(String(20), primary_key=True)  # e.g. "data"
+    used: Mapped[int] = mapped_column(Integer, default=0)
