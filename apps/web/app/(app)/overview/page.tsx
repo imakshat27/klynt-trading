@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 
 import { Change, LivePrice, Pnl, RangeBar, SideTag, StatusTag } from "@/components/market";
-import { useInstruments } from "@/components/symbol-search";
+import { useInstrumentsFor } from "@/components/symbol-search";
 import { Sparkline, useWatchlist } from "@/components/terminal/watchlist";
 import { Button, cx, Empty, Panel, Tag } from "@/components/ui";
 import { Api } from "@/lib/api";
@@ -28,7 +28,7 @@ export default function OverviewPage() {
   const { list } = useWatchlist();
   const symbols = list?.symbols ?? [];
   const quotes = useQuotes(symbols);
-  const names = new Map(useInstruments().map((i) => [i.symbol, i.name]));
+  const instruments = useInstrumentsFor(symbols);
   // Round before choosing a sign, so a tiny loss shows "0.00%" rather than "−0.00%".
   const dayPct = Math.round((p && num(p.opening_equity) ? (num(p.day_pnl) / num(p.opening_equity)) * 100 : 0) * 100) / 100 || 0;
   const positions = p?.positions.filter((x) => num(x.quantity) !== 0) ?? [];
@@ -94,7 +94,7 @@ export default function OverviewPage() {
             </thead>
             <tbody>
               {symbols.map((s) => (
-                <MarketRow key={s} symbol={s} name={names.get(s)} quote={quotes[s]} onOpen={() => router.push(`/terminal?s=${s}`)} />
+                <MarketRow key={s} symbol={s} name={instruments.get(s)?.name} quote={quotes[s]} onOpen={() => router.push(`/terminal?s=${s}`)} />
               ))}
             </tbody>
           </table>

@@ -4,7 +4,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { Api } from "@/lib/api";
-import { fmtPrice } from "@/lib/format";
+import { fmtPrice, nseOpen } from "@/lib/format";
 import { useTradingPoll } from "@/lib/hooks";
 import { dayRange, useIntraday } from "@/lib/intraday";
 import { useStoredState } from "@/lib/prefs";
@@ -12,7 +12,7 @@ import { dayChange, useQuotes } from "@/lib/quotes";
 import type { Quote, Side } from "@/lib/types";
 
 import { Change, LivePrice, RangeBar } from "../market";
-import { SymbolSearch, useInstruments } from "../symbol-search";
+import { SymbolSearch, useInstrumentsFor } from "../symbol-search";
 import { isWorking, OrdersTable, PositionsTable, TradesTable } from "../tables";
 import { Button, cx, Panel, PillGroup, Tag } from "../ui";
 import { OrderTicket } from "./order-ticket";
@@ -40,7 +40,7 @@ export function Terminal() {
   const [tab, setTab] = useState<BottomTab>("positions");
   const [side, setSide] = useState<Side>("BUY");
 
-  const instrument = useInstruments().find((i) => i.symbol === symbol);
+  const instrument = useInstrumentsFor([symbol]).get(symbol);
   const quote = useQuotes([symbol])[symbol];
   const change = dayChange(quote);
 
@@ -114,6 +114,11 @@ export function Terminal() {
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <LivePrice value={quote?.last} className="-mx-1.5 px-1.5 text-[2.35rem] leading-tight font-semibold tracking-[-0.02em]" />
               <Change abs={change.abs} pct={change.pct} className="text-[0.95rem] font-semibold" />
+              {quote && !quote.simulated && !nseOpen() ? (
+                <span className="text-xs text-faint" title="After 3:30 NSE sets each stock's closing price from the last part of the day, so it can differ from the final candle.">
+                  Market closed, closing price
+                </span>
+              ) : null}
             </div>
           </div>
           <PillGroup label="Timeframe" size="sm" value={interval} onChange={setInterval_} options={TIMEFRAMES} />

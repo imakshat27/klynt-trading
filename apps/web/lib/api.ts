@@ -78,8 +78,8 @@ export const Api = {
   logout: () => api<void>(`${v1}/auth/logout`, { method: "POST" }),
   me: () => api<Me>(`${v1}/auth/me`),
 
-  instruments: (q = "", limit = 100) =>
-    api<Instrument[]>(`${v1}/instruments?${new URLSearchParams({ q, limit: String(limit) })}`),
+  instruments: (q = "", limit = 20, symbols: string[] = []) =>
+    api<Instrument[]>(`${v1}/instruments?${new URLSearchParams({ q, limit: String(limit), symbols: symbols.join(",") })}`),
   quotes: (symbols: string[]) =>
     api<Quote[]>(`${v1}/market/quotes?${new URLSearchParams({ symbols: symbols.join(",") })}`),
   candles: (symbol: string, interval: number, limit = 300) =>

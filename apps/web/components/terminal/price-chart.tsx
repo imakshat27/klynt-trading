@@ -13,6 +13,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 
 import { Api } from "@/lib/api";
+import { nseOpen } from "@/lib/format";
 import { usePrefs } from "@/lib/prefs";
 import type { Candle, Quote } from "@/lib/types";
 
@@ -123,6 +124,9 @@ export function PriceChart({ symbol, interval, quote }: { symbol: string; interv
   // Fold each live quote into the newest candle (or start a new one when the period rolls over).
   useEffect(() => {
     if (!quote || quote.symbol !== symbol || !candles.current || !last.current) return;
+    // Real prices outside the session (NSE's closing price, re-checked in the evening) aren't
+    // trades in a new candle: leave the day's candles as they are.
+    if (!quote.simulated && !nseOpen(new Date(quote.timestamp))) return;
     const price = Number(quote.last);
     const t = Math.floor(new Date(quote.timestamp).getTime() / 1000);
     const bucket = (Math.floor(t / interval) * interval + IST_OFFSET) as UTCTimestamp;

@@ -4,7 +4,7 @@ import hmac
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
 from backend.api import schemas as S
@@ -153,18 +153,37 @@ def whoami(me: Principal = Depends(current_user)) -> S.MeResponse:
 @router.get("/instruments", tags=["market"])
 def search_instruments(
     q: str = Query("", max_length=40),
+    symbols: str = Query("", max_length=2000, description="Exact symbols to look up, comma-separated"),
     limit: int = Query(20, ge=1, le=100),
     me: Principal = Depends(current_user),
     session: Session = Depends(get_session),
     runtime: Runtime = Depends(get_runtime),
 ) -> list[S.InstrumentOut]:
-    stmt = select(Instrument).order_by(Instrument.symbol).limit(limit)
+    """Search NSE stocks, best matches first, or look up exact symbols (for names on screen).
+    There are a couple of thousand in live mode, so the browser asks as you type rather than
+    downloading them all."""
+    stmt = select(Instrument).limit(limit)
     market = runtime.market_for(default_connection(session, me.workspace_id))
     if market.simulated:  # paper mode can only price the simulated stocks
         stmt = stmt.where(Instrument.symbol.in_(runtime.feed.symbols))
-    if q:
-        like = f"%{q.upper()}%"
-        stmt = stmt.where(or_(func.upper(Instrument.symbol).like(like), func.upper(Instrument.name).like(like)))
+    wanted = [x.strip().upper() for x in symbols.split(",") if x.strip()][:100]
+    if wanted:
+        stmt = stmt.where(Instrument.symbol.in_(wanted)).limit(len(wanted))
+    needle = q.strip().upper()
+    if needle:
+        sym, name = func.upper(Instrument.symbol), func.upper(Instrument.name)
+        stmt = stmt.where(or_(sym.like(f"%{needle}%"), name.like(f"%{needle}%"))).order_by(
+            case(  # TCS before TCSBANK before "...TCS..." in a name
+                (sym == needle, 0),
+                (sym.like(f"{needle}%"), 1),
+                (or_(name.like(f"{needle}%"), name.like(f"% {needle}%")), 2),
+                else_=3,
+            ),
+            func.length(Instrument.symbol),
+            Instrument.symbol,
+        )
+    else:
+        stmt = stmt.order_by(Instrument.symbol)
     return [S.InstrumentOut.model_validate(i) for i in session.scalars(stmt)]
 
 
