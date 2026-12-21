@@ -7,8 +7,10 @@
 
 import type {
   AuditEvent,
+  Brokers,
   Candle,
   Execution,
+  FyersAccount,
   Instrument,
   Me,
   Order,
@@ -118,4 +120,12 @@ export const Api = {
     ),
   auditVerify: () => api<{ intact: boolean; first_broken_seq: number | null }>(`${v1}/audit/verify`),
   health: () => api<SystemHealth>(`${v1}/system/health`),
+
+  brokers: () => api<Brokers>(`${v1}/brokers`),
+  saveFyers: (app_id: string, secret: string) =>
+    api<Brokers["fyers"]>(`${v1}/brokers/fyers`, { method: "PUT", json: { app_id, secret } }),
+  fyersLogin: () => api<{ url: string }>(`${v1}/brokers/fyers/login`, { method: "POST" }),
+  fyersLogout: () => api<void>(`${v1}/brokers/fyers/logout`, { method: "POST" }),
+  removeFyers: () => api<void>(`${v1}/brokers/fyers`, { method: "DELETE" }),
+  fyersAccount: () => api<FyersAccount>(`${v1}/brokers/fyers/account`),
 };

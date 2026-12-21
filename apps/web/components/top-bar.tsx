@@ -170,6 +170,8 @@ export function TopBar() {
                     ))}
                     <div className="my-1 border-t border-line-soft" />
                   </div>
+                  <MenuItem onSelect={() => (router.push("/brokers"), close())}>Brokers</MenuItem>
+                  <div className="my-1 border-t border-line-soft" />
                   <MenuItem tone="danger" onSelect={logout}>
                     Log out
                   </MenuItem>
