@@ -77,3 +77,11 @@ export const ORIGIN_LABEL: Record<string, string> = {
   agent: "AI agent",
   external: "Broker app",
 };
+
+/** NSE's regular session: Monday to Friday, 9:15 to 15:30 IST. Exchange holidays aren't modelled. */
+export function nseOpen(at: Date = new Date()): boolean {
+  const ist = new Date(at.getTime() + 330 * 60_000); // IST is UTC+5:30, no daylight saving
+  const minutes = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+  const day = ist.getUTCDay();
+  return day >= 1 && day <= 5 && minutes >= 9 * 60 + 15 && minutes <= 15 * 60 + 30;
+}
