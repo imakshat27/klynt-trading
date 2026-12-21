@@ -346,10 +346,11 @@ export function ConfirmDialog({
       <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
       <div className="mt-2 text-sm leading-relaxed text-muted">{children}</div>
       <div className="mt-6 flex justify-end gap-2">
-        <Button tone="ghost" onClick={onCancel}>
+        {/* type="button": a dialog inside a <form> must not submit that form */}
+        <Button type="button" tone="ghost" onClick={onCancel}>
           Cancel
         </Button>
-        <Button tone={tone} onClick={onConfirm} busy={busy} disabled={confirmDisabled} autoFocus={!confirmDisabled}>
+        <Button type="button" tone={tone} onClick={onConfirm} busy={busy} disabled={confirmDisabled} autoFocus={!confirmDisabled}>
           {confirmLabel}
         </Button>
       </div>
