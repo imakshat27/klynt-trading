@@ -1,8 +1,47 @@
 # FYERS
 
-Klynt connects to a FYERS account to show your real funds, holdings and today's positions.
-That view is read-only: orders keep going to paper trading until live trading is built and
-deliberately switched on.
+Klynt connects to a FYERS account to show your real funds, holdings and today's positions,
+and, in live mode, real prices and charts. Live mode is view-only for now: Klynt refuses to
+place orders in it until live order placement is built and reviewed separately.
+
+## Paper and live
+
+The Brokers page has a Paper/Live switch. Exactly one broker connection is the workspace's
+default, and the default decides both where orders go and where prices come from:
+
+- **Paper:** simulated prices, practice money. FYERS data is never used here (clause 11 below).
+- **Live:** FYERS prices, charts and stock search, and your FYERS funds, holdings and positions.
+
+Going live needs a logged-in FYERS account and the word LIVE typed in. Going back to paper is
+one click. Removing FYERS while live switches the workspace back to paper first. The page
+reloads after a switch so no screen ever mixes simulated and real prices, and open streams
+switch price source on the server at the same moment.
+
+## Live prices
+
+FYERS' free plan allows 5,000 market-data requests a day (5 a second, 50 a minute). Streaming
+needs FYERS' SDK, whose pinned dependencies clash with Klynt's, so prices are polled instead
+and paced to last the day (`backend/brokers/fyers/market.py`):
+
+- Only stocks someone is looking at are polled: open streams, plus anything requested in the
+  last three minutes. One request covers up to 50 stocks.
+- The time between polls is the time left in the session divided by the requests left, never
+  under 3 seconds. A full allowance gives about one update every 6 seconds for up to 50 stocks.
+  Outside 09:00 to 15:30 IST, prices refresh every 15 minutes.
+- 1,200 requests are kept back for charts and first looks at a stock; polling stops there.
+  Klynt never goes past 4,800 in a day.
+- Charts come from FYERS' history API, cached for the length of one candle.
+- The day's count is stored in the database (`broker_api_usage`), so a redeploy doesn't reset it.
+
+The overview's health line and the Brokers page show how often prices update and how much of
+the day's allowance is used.
+
+## Stock list
+
+After each login, and every 6 hours while FYERS is set up, Klynt loads FYERS' public NSE
+symbol master (`public.fyers.in/sym_details/NSE_CM.csv`, not an API call) into the instruments
+table: EQ and BE series, with their real tick and lot sizes. A file with fewer than 100 stocks
+is treated as broken and ignored.
 
 ## Setting it up
 
@@ -34,8 +73,9 @@ FYERS uses the OAuth authorization-code flow:
 ## Rate limits
 
 FYERS blocks an account from its API for the rest of the day if it exceeds the per-minute
-limit more than three times. Klynt stays far below the Standard plan's limits: at most
-5 requests a second and 120 a minute. Holdings and positions are reused for 5 seconds and
+limit more than three times. Klynt stays far below the Standard plan's limits: account reads
+make at most 5 requests a second and 120 a minute, and market data at most 4 a second and 40 a
+minute. Holdings and positions are reused for 5 seconds and
 funds for 30, and the page refreshes every 15.
 
 ## Slow answers
@@ -54,4 +94,4 @@ to retry. Orders never will be: a retried order can be placed twice.
   orders arrive, strategy and agent orders will need a human to approve them.
 - **Clauses 11–12:** the API keys are for your own use. Klynt is single-user per install.
 - Orders sent through the API must come from the static IP registered with the app (a SEBI
-  rule). That matters once live orders are added, not for this read-only view.
+  rule). That matters once live orders are added, not for this view-only live mode.
