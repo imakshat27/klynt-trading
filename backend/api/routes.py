@@ -269,7 +269,7 @@ def place_order(body: S.OrderIn, me: Principal = Depends(current_user),
         order = ExecutionService(runtime).submit(me.workspace_id, me.user_id, OrderInput(
             symbol=body.symbol, side=body.side, order_type=body.order_type, quantity=body.quantity,
             limit_price=body.limit_price, trigger_price=body.trigger_price, origin=OrderOrigin.MANUAL,
-            client_order_id=body.client_order_id, connection_id=body.connection_id,
+            client_order_id=body.client_order_id, connection_id=body.connection_id, product=body.product,
         ))
     except OrderError as exc:
         raise _order_error(exc) from exc

@@ -126,6 +126,7 @@ class Order(Base):
     quantity: Mapped[Decimal] = mapped_column(Money)
     limit_price: Mapped[Decimal | None] = mapped_column(Money, nullable=True)
     trigger_price: Mapped[Decimal | None] = mapped_column(Money, nullable=True)
+    product: Mapped[str | None] = mapped_column(String(12), nullable=True)  # live orders: CNC or INTRADAY
     status: Mapped[str] = mapped_column(String(20), index=True)
     broker_order_id: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
     filled_quantity: Mapped[Decimal] = mapped_column(Money, default=Decimal("0"))

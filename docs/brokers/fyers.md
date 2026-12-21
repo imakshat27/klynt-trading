@@ -1,8 +1,7 @@
 # FYERS
 
 Klynt connects to a FYERS account to show your real funds, holdings and today's positions,
-and, in live mode, real prices and charts. Live mode is view-only for now: Klynt refuses to
-place orders in it until live order placement is built and reviewed separately.
+and, in live mode, real prices and charts, and to place real orders.
 
 ## Paper and live
 
@@ -10,12 +9,35 @@ The Brokers page has a Paper/Live switch. Exactly one broker connection is the w
 default, and the default decides both where orders go and where prices come from:
 
 - **Paper:** simulated prices, practice money. FYERS data is never used here (clause 11 below).
-- **Live:** FYERS prices, charts and stock search, and your FYERS funds, holdings and positions.
+- **Live:** FYERS prices, charts and stock search, your FYERS funds, holdings and positions, and
+  real orders.
 
 Going live needs a logged-in FYERS account and the word LIVE typed in. Going back to paper is
 one click. Removing FYERS while live switches the workspace back to paper first. The page
 reloads after a switch so no screen ever mixes simulated and real prices, and open streams
 switch price source on the server at the same moment.
+
+## Live orders
+
+Every live order passes the same risk checks as paper (funds, price band, tick and lot size,
+limits) against a price fetched within the last 5 seconds, and the web app asks you to confirm
+each one. Then:
+
+- It goes to `POST /orders/sync` **once**. Orders are never retried: if FYERS doesn't answer in
+  time (or answers "not acknowledged"), the order is marked UNKNOWN and Klynt looks for it in
+  the order book instead of sending it again.
+- Each order carries a tag, `K` plus 24 hex characters of a SHA-256 of Klynt's client order id,
+  because FYERS tags allow only 1 to 30 letters and digits. That is how Klynt finds its own
+  orders in the book; orders without one were placed elsewhere and are adopted as external.
+- **Product** is Delivery (CNC) by default, or Intraday.
+- Outside market hours the order is sent as an after-market order (`offlineOrder`), which FYERS
+  passes to the exchange at the next open.
+- While any live order is working, Klynt reads the order book and trade book every 5 seconds
+  to pick up fills, cancellations and rejections.
+- Strategy and agent orders are refused in live mode (clause 6 below) until approvals exist.
+
+FYERS only accepts API orders from the static IP registered on the app (a SEBI rule), so the
+server's public IP must be the one saved in the FYERS API dashboard.
 
 ## Live prices
 
@@ -87,11 +109,12 @@ to retry. Orders never will be: a retried order can be placed twice.
 
 ## What FYERS' API terms mean for Klynt
 
+- **Clause 6:** no fully automated live trading without regulatory approval. Only orders a
+  person places and confirms go live; strategy and agent orders are refused in live mode
+  until each can be approved by a person.
 - **Clause 11:** FYERS market data may not be used for paper or virtual trading, and may
   only be used for trading through FYERS. So paper trading keeps its simulated prices, and
   Klynt never combines FYERS data with orders at another broker.
-- **Clause 6:** no fully automated live trading without regulatory approval. When live
-  orders arrive, strategy and agent orders will need a human to approve them.
 - **Clauses 11–12:** the API keys are for your own use. Klynt is single-user per install.
 - Orders sent through the API must come from the static IP registered with the app (a SEBI
-  rule). That matters once live orders are added, not for this view-only live mode.
+  rule). Klynt's server IP must be registered on the app before live orders work.

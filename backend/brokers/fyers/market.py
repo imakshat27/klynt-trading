@@ -183,6 +183,19 @@ class FyersMarket:
         with self._lock:
             return [self._quotes.get(s) for s in wanted]
 
+    def fresh_quote(self, symbol: str, max_age: float = 5.0) -> Quote | None:
+        """A quote fetched within the last few seconds, for checking an order. Costs one request
+        from the allowance when the cached one is older."""
+        symbol = symbol.upper()
+        self.watch([symbol])
+        with self._lock:
+            cached = self._quotes.get(symbol)
+        if cached is None or cached.age_seconds(self.clock()) > max_age:
+            self._fetch([symbol], keep=0)
+            with self._lock:
+                cached = self._quotes.get(symbol)
+        return cached
+
     def get_candles(self, symbol: str, interval_seconds: int, limit: int) -> list[Candle]:
         symbol = symbol.upper()
         key = (symbol, interval_seconds)

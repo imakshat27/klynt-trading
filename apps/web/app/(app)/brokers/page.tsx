@@ -114,8 +114,8 @@ function ModeCard({ brokers }: { brokers: Brokers | undefined }) {
         />
         {live ? (
           <p className="text-sm text-muted">
-            Real prices and your real FYERS account. Placing orders from Klynt isn&apos;t switched on yet, so you
-            can look but not trade here.
+            Real prices, your real FYERS account and real orders. Klynt asks you to confirm every order before
+            it goes to FYERS.
             {feed?.poll_seconds ? (
               <>
                 {" "}Prices update about every {Math.round(feed.poll_seconds)} seconds, paced so FYERS&apos; daily
@@ -143,8 +143,8 @@ function ModeCard({ brokers }: { brokers: Brokers | undefined }) {
         onCancel={() => setAsking(false)}
       >
         <p>
-          Klynt will show real FYERS prices and your real funds, holdings and positions. Orders stay switched off
-          for now. Your paper account is kept, and you can switch back any time.
+          Orders you place in Klynt will go to your FYERS account with real money, and you&apos;ll see real
+          prices, funds, holdings and positions. Your paper account is kept, and you can switch back any time.
         </p>
         <div className="mt-4">
           <Field label="Type LIVE to confirm">

@@ -38,6 +38,11 @@ class FyersError(Exception):
         self.code = code
 
 
+class FyersUnknownOutcome(FyersError):
+    """An order request may or may not have reached FYERS (a timeout, or FYERS' "not acknowledged"
+    reply). Never resend: look the order up instead."""
+
+
 class FyersSessionExpired(FyersError):
     """The daily access token has expired or was revoked: the user must log in again."""
 
@@ -129,6 +134,37 @@ class FyersClient:
     def orders(self) -> list[dict]:
         """Today's order book, across every FYERS platform (web, app and API)."""
         return self._get("/orders").get("orderBook", [])
+
+    def order(self, order_id: str) -> dict | None:
+        rows = self._get(f"/orders?id={order_id}").get("orderBook", [])
+        return rows[0] if rows else None
+
+    # --- orders: one attempt each, never retried --------------------------------------------
+
+    def _write(self, method: str, body: dict) -> dict:
+        """Send an order request exactly once. A retried order can be placed twice, so a timeout
+        is reported as an unknown outcome for the caller to look up."""
+        self.limiter.acquire()  # raises before anything is sent if Klynt is at its own limit
+        try:
+            r = self.http.request(method, f"{API}/orders/sync", json=body, headers=self._headers(),
+                                  timeout=REQUEST_TIMEOUT)
+        except httpx.HTTPError as exc:
+            raise FyersUnknownOutcome(f"FYERS didn't confirm the order in time ({exc.__class__.__name__})") from exc
+        if r.status_code == 429:
+            raise FyersError("FYERS is rate-limiting orders. Wait a moment and try again.", -429)
+        parsed = _parse(r)
+        if parsed.get("code") == 201 or r.status_code == 202:  # FYERS: "request made, not acknowledged"
+            raise FyersUnknownOutcome(str(parsed.get("message") or "FYERS hasn't acknowledged the order yet"))
+        return parsed
+
+    def place_order(self, body: dict) -> str:
+        return str(self._write("POST", body)["id"])
+
+    def modify_order(self, body: dict) -> str:
+        return str(self._write("PATCH", body).get("id") or body["id"])
+
+    def cancel_order(self, order_id: str) -> str:
+        return str(self._write("DELETE", {"id": order_id}).get("id") or order_id)
 
     def trades(self) -> list[dict]:
         return self._get("/tradebook").get("tradeBook", [])

@@ -3,16 +3,22 @@
 Runs against the fake FYERS server from test_fyers.py, extended with market-data answers.
 """
 
+import json
 from decimal import Decimal
 
 import httpx
 import pytest
 from sqlalchemy import select
 
+from backend.api.main import track_live_orders
+from backend.brokers.fyers import broker as fyers_broker
 from backend.brokers.fyers import client as fyers_client
 from backend.brokers.fyers import instruments as fyers_instruments
 from backend.brokers.fyers import service as fyers_service
+from backend.brokers.fyers.broker import order_tag
+from backend.core.domain import OrderOrigin, OrderType, Side
 from backend.core.models import BrokerApiUsage, BrokerConnection
+from backend.execution.service import ExecutionService, OrderError, OrderInput
 from tests.integration.test_fyers import APP_ID, SECRET, FakeFyers, _connect
 from tests.integration.test_stream import URL, _cookie, _next
 
@@ -33,8 +39,57 @@ class FakeFyersMarket(FakeFyers):
 
     PRICES = {"NSE:SBIN-EQ": 592.5, "NSE:IDEA-EQ": 7.9, "NSE:TCS-EQ": 3410.0}
 
+    def __init__(self) -> None:
+        super().__init__()
+        self.book: dict[str, dict] = {}  # FYERS order id -> order book row
+        self.trades: list[dict] = []
+        self.order_timeouts = 0  # how many order requests time out *after* FYERS took them
+        self.reject_with: str | None = None
+
+    def _orders(self, request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            rows = list(self.book.values())
+            if "id" in request.url.params:
+                rows = [r for r in rows if r["id"] == request.url.params["id"]]
+            return httpx.Response(200, json={"s": "ok", "code": 200, "orderBook": rows})
+        body = json.loads(request.content)
+        if request.method == "POST":
+            if self.reject_with:
+                return httpx.Response(400, json={"s": "error", "code": -50, "message": self.reject_with})
+            oid = f"2612210000{len(self.book) + 1:04d}"
+            self.book[oid] = {"id": oid, "symbol": body["symbol"], "qty": body["qty"], "type": body["type"],
+                              "side": body["side"], "productType": body["productType"], "limitPrice": body["limitPrice"],
+                              "stopPrice": body["stopPrice"], "status": 6, "filledQty": 0, "tradedPrice": 0,
+                              "orderTag": f"1:{body['orderTag']}", "message": "", "body": body}
+        elif request.method == "PATCH":
+            oid = body["id"]
+            self.book[oid].update(qty=body["qty"], limitPrice=body["limitPrice"], stopPrice=body["stopPrice"])
+        else:
+            oid = body["id"]
+            self.book[oid]["status"] = 1
+        if self.order_timeouts:
+            self.order_timeouts -= 1
+            raise httpx.ReadTimeout("slow", request=request)
+        return httpx.Response(200, json={"s": "ok", "code": 1101, "message": "Order submitted", "id": oid})
+
+    def fill(self, oid: str, price: float) -> None:
+        row = self.book[oid]
+        row.update(status=2, filledQty=row["qty"], tradedPrice=price)
+        self.trades.append({"orderNumber": oid, "tradeNumber": f"T{len(self.trades) + 1}", "tradedQty": row["qty"],
+                            "tradePrice": price, "orderDateTime": "21-Dec-2026 10:15:00"})
+
+    def posts(self) -> list[httpx.Request]:
+        return [c for c in self.calls if c.url.path.endswith("/orders/sync") and c.method == "POST"]
+
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
+        if path.endswith("/orders/sync") or path.endswith("/api/v3/orders") or path.endswith("/tradebook"):
+            self.calls.append(request)
+            if request.headers.get("authorization") != f"{APP_ID}:tok-1" or not self.token_valid:
+                return httpx.Response(401, json={"s": "error", "code": -16, "message": "Could not authenticate"})
+            if path.endswith("/tradebook"):
+                return httpx.Response(200, json={"s": "ok", "code": 200, "tradeBook": self.trades})
+            return self._orders(request)
         if request.url.host == "public.fyers.in":
             return httpx.Response(200, text=master_csv())
         if path.startswith("/data/"):
@@ -139,12 +194,95 @@ def test_requests_are_counted_in_the_database(authed, fake):
         assert s.scalars(select(BrokerApiUsage.used)).one() == 1
 
 
-def test_live_mode_refuses_orders(authed, fake):
+def _buy(authed, **extra):
+    body = {"symbol": "IDEA", "side": "BUY", "order_type": "LIMIT", "quantity": "1", "limit_price": "7.9", **extra}
+    return authed.post("/api/v1/orders", json=body)
+
+
+@pytest.fixture
+def live(authed, fake, monkeypatch):
+    monkeypatch.setattr(fyers_broker, "is_market_open", lambda now: True)
     _connect(authed)
     _go_live(authed)
-    r = authed.post("/api/v1/orders", json={"symbol": "TCS", "side": "BUY", "order_type": "MARKET", "quantity": "1"})
-    assert r.status_code == 409 and "switched on" in r.json()["detail"]
-    assert not [c for c in fake.calls if "/orders" in c.url.path]
+    return fake
+
+
+def test_a_live_order_goes_to_fyers(authed, live):
+    r = _buy(authed)
+    assert r.status_code == 201, r.text
+    order = r.json()
+    assert order["status"] == "OPEN" and order["mode"] == "live" and order["product"] == "CNC"
+    [post] = live.posts()
+    sent = json.loads(post.content)
+    assert sent | {"orderTag": None} == {
+        "symbol": "NSE:IDEA-EQ", "qty": 1, "type": 1, "side": 1, "productType": "CNC", "limitPrice": 7.9,
+        "stopPrice": 0.0, "validity": "DAY", "disclosedQty": 0, "offlineOrder": False, "stopLoss": 0,
+        "takeProfit": 0, "orderTag": None}
+    assert sent["orderTag"] == order_tag(order["client_order_id"])
+    assert order["broker_order_id"] in live.book
+
+
+def test_intraday_and_after_hours(authed, live, monkeypatch):
+    monkeypatch.setattr(fyers_broker, "is_market_open", lambda now: False)
+    assert _buy(authed, product="INTRADAY").status_code == 201
+    sent = json.loads(live.posts()[0].content)
+    assert sent["productType"] == "INTRADAY" and sent["offlineOrder"] is True
+
+
+def test_fills_are_tracked(authed, live):
+    order = _buy(authed).json()
+    live.fill(order["broker_order_id"], 7.89)
+    runtime = authed.app.state.runtime
+    track_live_orders(runtime, ExecutionService(runtime))
+    detail = authed.get(f"/api/v1/orders/{order['id']}").json()
+    assert detail["order"]["status"] == "FILLED" and detail["order"]["average_price"] == "7.89"
+    assert [(e["quantity"], e["price"]) for e in detail["executions"]] == [("1", "7.89")]
+
+
+def test_tracking_waits_between_checks(authed, live):
+    _buy(authed)
+    runtime = authed.app.state.runtime
+    service = ExecutionService(runtime)
+    reads = lambda: len([c for c in live.calls if c.url.path.endswith("/api/v3/orders")])  # noqa: E731
+    track_live_orders(runtime, service, now=1000.0)
+    first = reads()
+    track_live_orders(runtime, service, now=1002.0)
+    assert reads() == first  # too soon
+    track_live_orders(runtime, service, now=1006.0)
+    assert reads() == first + 1
+
+
+def test_a_timeout_is_looked_up_never_resent(authed, live):
+    live.order_timeouts = 1  # FYERS takes the order, but the answer never arrives
+    order = _buy(authed).json()
+    assert order["status"] == "OPEN"  # found in the order book by its tag
+    assert len(live.posts()) == 1
+
+
+def test_fyers_rejection_is_shown(authed, live):
+    live.reject_with = "Insufficient funds"
+    order = _buy(authed).json()
+    assert order["status"] == "REJECTED" and "Insufficient funds" in order["rejection_reason"]
+
+
+def test_cancel_and_modify_a_live_order(authed, live):
+    order = _buy(authed).json()
+    r = authed.patch(f"/api/v1/orders/{order['id']}", json={"limit_price": "7.95"})
+    assert r.status_code == 200, r.text
+    assert live.book[order["broker_order_id"]]["limitPrice"] == 7.95
+    r = authed.post(f"/api/v1/orders/{order['id']}/cancel")
+    assert r.status_code == 200 and r.json()["status"] == "CANCELLED"
+
+
+def test_automated_orders_cannot_go_live(authed, live):
+    runtime = authed.app.state.runtime
+    me = authed.get("/api/v1/auth/me").json()
+    with pytest.raises(OrderError) as refused:
+        ExecutionService(runtime).submit(me["workspace_id"], None, OrderInput(
+            symbol="IDEA", side=Side.BUY, order_type=OrderType.MARKET, quantity=Decimal("1"),
+            origin=OrderOrigin.STRATEGY, origin_ref="strat_1"))
+    assert refused.value.status_code == 403
+    assert live.posts() == []
 
 
 def test_live_portfolio_is_the_fyers_account(authed, fake):

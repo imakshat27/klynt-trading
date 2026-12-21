@@ -73,6 +73,7 @@ export interface Order {
   quantity: Decimal;
   limit_price: Decimal | null;
   trigger_price: Decimal | null;
+  product: Product | null;
   status: OrderStatus;
   broker_order_id: string | null;
   filled_quantity: Decimal;
@@ -178,6 +179,8 @@ export interface SystemHealth {
   market_loop: string;
 }
 
+export type Product = "CNC" | "INTRADAY";
+
 export interface OrderInput {
   symbol: string;
   side: Side;
@@ -186,6 +189,8 @@ export interface OrderInput {
   limit_price?: Decimal;
   trigger_price?: Decimal;
   client_order_id?: string;
+  /** Live orders only: Delivery (CNC) keeps the shares; Intraday must be closed the same day. */
+  product?: Product;
 }
 
 export type FyersStatus = "not_configured" | "needs_login" | "connected" | "expired";

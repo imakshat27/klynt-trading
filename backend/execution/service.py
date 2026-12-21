@@ -38,6 +38,7 @@ from backend.core.domain import (
     OrderOrigin,
     OrderStatus,
     OrderType,
+    Product,
     Side,
     new_id,
 )
@@ -51,6 +52,7 @@ from backend.core.models import (
 )
 from backend.core.runtime import Runtime
 from backend.events.outbox import record_event
+from backend.market_data.feed import Quote
 from backend.portfolio.service import valuate
 from backend.risk.engine import PolicySnapshot, ProposedOrder, RiskContext, evaluate
 
@@ -81,6 +83,7 @@ class OrderInput:
     origin_ref: str | None = None
     client_order_id: str | None = None
     connection_id: str | None = None
+    product: Product = Product.DELIVERY
 
 
 def default_connection(session: Session, workspace_id: str) -> BrokerConnection:
@@ -128,8 +131,24 @@ class ExecutionService:
         self.rt = runtime
 
     # -- submit ---------------------------------------------------------------------------
+    def _order_quote(self, connection_id: str | None, workspace_id: str, symbol: str) -> Quote | None:
+        """A fresh live price, fetched before the order's database transaction opens: fetching may
+        write the data-allowance count, and that must not wait on our own open transaction."""
+        with session_scope(self.rt.session_factory) as s:
+            conn = s.get(BrokerConnection, connection_id) if connection_id else None
+            if conn is None:
+                try:
+                    conn = default_connection(s, workspace_id)
+                except OrderError:
+                    return None
+            if conn.workspace_id != workspace_id:
+                return None
+        fresh = getattr(self.rt.broker(conn), "order_quote", None)
+        return fresh(symbol) if fresh else None
+
     def submit(self, workspace_id: str, actor_id: str | None, data: OrderInput) -> Order:
         symbol = data.symbol.strip().upper()
+        quote = self._order_quote(data.connection_id, workspace_id, symbol)
         with session_scope(self.rt.session_factory) as s:
             if data.client_order_id:
                 existing = s.scalars(
@@ -147,9 +166,11 @@ class ExecutionService:
             )
             if conn is None or conn.workspace_id != workspace_id:
                 raise OrderError("Unknown broker connection", 404)
-            if conn.mode == ExecutionMode.LIVE.value:
-                # Live mode is view-only until live order placement is built and reviewed.
-                raise OrderError("Live orders aren't switched on in Klynt yet. Switch to paper to trade.", 409)
+            live = conn.mode == ExecutionMode.LIVE.value
+            if live and data.origin.is_automated:
+                # FYERS' API terms (clause 6) don't allow unattended live trading. Strategy and agent
+                # orders will need a person to approve each one; until approvals exist they're refused.
+                raise OrderError("Automated orders can't go live until approvals are built. Use paper.", 403)
             instrument = s.scalars(select(Instrument).where(Instrument.symbol == symbol)).first()
             if instrument is None:
                 raise OrderError(f"Unknown instrument {symbol}", 404)
@@ -174,6 +195,7 @@ class ExecutionService:
                 quantity=data.quantity,
                 limit_price=data.limit_price,
                 trigger_price=data.trigger_price,
+                product=data.product.value if live else None,
                 status=OrderStatus.PENDING_RISK.value,
             )
             proposed = ProposedOrder(
@@ -185,7 +207,7 @@ class ExecutionService:
                 limit_price=data.limit_price,
                 trigger_price=data.trigger_price,
             )
-            ctx = self._risk_context(s, workspace_id, conn, broker, instrument, proposed)
+            ctx = self._risk_context(s, workspace_id, conn, broker, instrument, proposed, quote=quote)
             policy = PolicySnapshot.from_row(get_policy(s, workspace_id))
             decision = evaluate(proposed, policy, ctx)
             s.add(order)
@@ -217,6 +239,7 @@ class ExecutionService:
                 quantity=data.quantity,
                 limit_price=data.limit_price,
                 trigger_price=data.trigger_price,
+                product=data.product,
             )
         # Committed. Now talk to the broker outside any DB transaction.
         return self._send(order_id, broker, request)
@@ -291,6 +314,10 @@ class ExecutionService:
         trigger_price: Decimal | None = None,
     ) -> Order:
         with session_scope(self.rt.session_factory) as s:
+            existing = self._own(s, workspace_id, order_id)
+            connection_id, symbol = existing.connection_id, existing.symbol
+        quote = self._order_quote(connection_id, workspace_id, symbol)
+        with session_scope(self.rt.session_factory) as s:
             order = self._own(s, workspace_id, order_id)
             if order.status not in (OrderStatus.OPEN.value, OrderStatus.PARTIALLY_FILLED.value):
                 raise OrderError(f"Order is {order.status} and cannot be modified", 409)
@@ -306,7 +333,8 @@ class ExecutionService:
                 limit_price=limit_price if limit_price is not None else order.limit_price,
                 trigger_price=trigger_price if trigger_price is not None else order.trigger_price,
             )
-            ctx = self._risk_context(s, workspace_id, conn, broker, instrument, proposed, exclude=order.id)
+            ctx = self._risk_context(s, workspace_id, conn, broker, instrument, proposed, exclude=order.id,
+                                     quote=quote)
             # The order being modified already counts toward rate limits and blocked funds.
             ctx = replace(ctx, orders_today=0, orders_last_minute=0,
                           available_funds=ctx.available_funds + self._blocked_by(order))
@@ -420,6 +448,7 @@ class ExecutionService:
         instrument: Instrument,
         proposed: ProposedOrder,
         exclude: str | None = None,
+        quote: Quote | None = None,
     ) -> RiskContext:
         now = utcnow()
         policy = get_policy(s, workspace_id)
@@ -447,7 +476,8 @@ class ExecutionService:
             dup_q = dup_q.where(Order.id != exclude)
         return RiskContext(
             now=now,
-            quote=broker.get_quote(proposed.symbol),
+            # Live brokers may cache prices between polls; the caller passes a fresh one for them.
+            quote=quote or broker.get_quote(proposed.symbol),
             position_quantity=position,
             available_funds=portfolio.available_funds,
             orders_today=count_since(timedelta(days=1)),

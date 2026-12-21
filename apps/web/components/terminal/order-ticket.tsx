@@ -7,9 +7,9 @@ import { Api, ApiError } from "@/lib/api";
 import { fmtPrice, fmtQty, money, num } from "@/lib/format";
 import { notifyTradingChanged } from "@/lib/hooks";
 import { useSession } from "@/lib/session";
-import type { OrderType, Portfolio, Quote, Side } from "@/lib/types";
+import type { OrderType, Portfolio, Product, Quote, Side } from "@/lib/types";
 
-import { Button, cx, Field, Input, PillGroup, useToast } from "../ui";
+import { Button, ConfirmDialog, cx, Field, Input, PillGroup, useToast } from "../ui";
 
 const TYPES: { value: OrderType; label: string }[] = [
   { value: "MARKET", label: "Market" },
@@ -46,7 +46,9 @@ export function OrderTicket({
 }) {
   const toast = useToast();
   const { mode } = useSession();
-  const liveLocked = mode === "live"; // live order placement isn't switched on yet
+  const live = mode === "live";
+  const [product, setProduct] = useState<Product>("CNC");
+  const [confirming, setConfirming] = useState(false);
   const [type, setType] = useState<OrderType>("MARKET");
   const [qty, setQty] = useState("1");
   const [limit, setLimit] = useState("");
@@ -81,8 +83,15 @@ export function OrderTicket({
   const available = num(portfolio?.available_funds);
   const short = side === "BUY" && Number.isFinite(estimate) && estimate > available;
 
-  async function submit(e: FormEvent) {
+  function submit(e: FormEvent) {
     e.preventDefault();
+    // Real money: every live order is confirmed first. Paper orders go straight through.
+    if (live) setConfirming(true);
+    else void send();
+  }
+
+  async function send() {
+    setConfirming(false);
     setBusy(true);
     setError(null);
     try {
@@ -94,6 +103,7 @@ export function OrderTicket({
         limit_price: needsLimit ? limit : undefined,
         trigger_price: needsTrigger ? trigger : undefined,
         client_order_id: clientId,
+        product: live ? product : undefined,
       });
       const verb = side === "BUY" ? "Buy" : "Sell";
       if (o.status === "REJECTED") {
@@ -106,7 +116,12 @@ export function OrderTicket({
           body: `at ₹${fmtPrice(o.average_price)}`,
         });
       } else {
-        toast({ tone: "neutral", title: `${verb} order placed`, body: `${fmtQty(o.quantity)} ${symbol}, ${o.order_type.toLowerCase().replace("_", "-")}. It's waiting for the price.` });
+        const terms = `${fmtQty(o.quantity)} ${symbol}, ${o.order_type.toLowerCase().replace("_", "-")}`;
+        toast({
+          tone: "neutral",
+          title: live ? `${verb} order sent to FYERS` : `${verb} order placed`,
+          body: live ? `${terms}. Klynt shows the fill when the exchange reports it.` : `${terms}. It's waiting for the price.`,
+        });
       }
       notifyTradingChanged();
       setClientId(newClientId());
@@ -138,6 +153,20 @@ export function OrderTicket({
         <PillGroup label="Order type" size="sm" className="w-full" value={type} onChange={setType} options={TYPES} />
         <p className="mt-2 min-h-[2.5em] text-xs leading-snug text-faint">{HELP[type]}</p>
       </div>
+
+      {live ? (
+        <PillGroup
+          label="Product"
+          size="sm"
+          className="w-full"
+          value={product}
+          onChange={setProduct}
+          options={[
+            { value: "CNC", label: "Delivery" },
+            { value: "INTRADAY", label: "Intraday" },
+          ]}
+        />
+      ) : null}
 
       <Field label="Quantity" hint={holding ? `You hold ${fmtQty(holding.quantity)}` : undefined}>
         <Input
@@ -199,10 +228,10 @@ export function OrderTicket({
         </p>
       ) : null}
 
-      {liveLocked ? (
-        <p className="rounded-2xl bg-danger/10 px-4 py-2.5 text-sm text-danger">
-          You&apos;re in live mode. Placing orders from Klynt isn&apos;t switched on yet. Switch to paper on the{" "}
-          <Link href="/brokers" className="font-semibold underline underline-offset-2">Brokers</Link> page to practise.
+      {live ? (
+        <p className="text-xs leading-snug text-danger">
+          Live: this order goes to your FYERS account with real money. Practise in{" "}
+          <Link href="/brokers" className="font-semibold underline underline-offset-2">paper mode</Link>.
         </p>
       ) : null}
 
@@ -211,10 +240,37 @@ export function OrderTicket({
         size="lg"
         tone={side === "BUY" ? "buy" : "sell"}
         busy={busy}
-        disabled={liveLocked || !(num(qty) > 0)}
+        disabled={!(num(qty) > 0)}
       >
         {side === "BUY" ? "Buy" : "Sell"} {num(qty) > 0 ? fmtQty(qty) : ""} {symbol}
       </Button>
+
+      <ConfirmDialog
+        open={confirming}
+        title={`${side === "BUY" ? "Buy" : "Sell"} ${fmtQty(qty)} ${symbol} with real money?`}
+        confirmLabel={`Place ${side === "BUY" ? "buy" : "sell"} order`}
+        tone={side === "BUY" ? "buy" : "sell"}
+        busy={busy}
+        onConfirm={() => void send()}
+        onCancel={() => setConfirming(false)}
+      >
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+          <dt>Order</dt>
+          <dd className="font-medium text-text">
+            {TYPES.find((t) => t.value === type)?.label}
+            {needsTrigger ? `, trigger ₹${fmtPrice(trigger)}` : ""}
+            {needsLimit ? `, limit ₹${fmtPrice(limit)}` : ""}
+          </dd>
+          <dt>Product</dt>
+          <dd className="font-medium text-text">{product === "CNC" ? "Delivery (keeps the shares)" : "Intraday (closed today)"}</dd>
+          <dt>Approx. value</dt>
+          <dd className="font-medium text-text">{Number.isFinite(estimate) ? money(estimate) : "—"}</dd>
+        </dl>
+        <p className="mt-3">
+          It goes to FYERS and the exchange straight away. Outside market hours it waits as an after-market
+          order and goes in at 9:15.
+        </p>
+      </ConfirmDialog>
     </form>
   );
 }
