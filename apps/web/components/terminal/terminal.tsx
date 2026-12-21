@@ -12,7 +12,7 @@ import { dayChange, useQuotes } from "@/lib/quotes";
 import type { Quote, Side } from "@/lib/types";
 
 import { Change, LivePrice, RangeBar } from "../market";
-import { SymbolSearch, useInstruments } from "../symbol-search";
+import { SymbolSearch, useInstrumentsFor } from "../symbol-search";
 import { isWorking, OrdersTable, PositionsTable, TradesTable } from "../tables";
 import { Button, cx, Panel, PillGroup, Tag } from "../ui";
 import { OrderTicket } from "./order-ticket";
@@ -40,7 +40,7 @@ export function Terminal() {
   const [tab, setTab] = useState<BottomTab>("positions");
   const [side, setSide] = useState<Side>("BUY");
 
-  const instrument = useInstruments().find((i) => i.symbol === symbol);
+  const instrument = useInstrumentsFor([symbol]).get(symbol);
   const quote = useQuotes([symbol])[symbol];
   const change = dayChange(quote);
 

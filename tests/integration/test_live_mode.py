@@ -186,6 +186,21 @@ def test_live_search_finds_every_nse_stock(authed, fake):
         assert sbin.tick_size == Decimal("0.05")
 
 
+def test_search_ranks_the_best_match_first(authed, fake):
+    _connect(authed)
+    _go_live(authed)
+
+    def search(q):
+        return [i["symbol"] for i in authed.get("/api/v1/instruments", params={"q": q, "limit": 5}).json()]
+
+    # STOCK1 is an exact symbol; STOCK10..STOCK19 start with it; nothing found would come after
+    assert search("stock1")[:2] == ["STOCK1", "STOCK10"]
+    assert search("TCS")[0] == "TCS"
+    assert search("state bank") == ["SBIN"]  # by name
+    found = authed.get("/api/v1/instruments", params={"symbols": "TCS,STOCK99,NOPE"}).json()
+    assert sorted(i["symbol"] for i in found) == ["STOCK99", "TCS"]
+
+
 def test_requests_are_counted_in_the_database(authed, fake):
     _connect(authed)
     _go_live(authed)

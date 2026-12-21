@@ -8,22 +8,54 @@ import type { Instrument } from "@/lib/types";
 
 import { cx } from "./ui";
 
-let cache: Promise<Instrument[]> | null = null;
-/** The instrument list is small and rarely changes: load it once per page load. */
-export function loadInstruments() {
-  cache ??= Api.instruments("", 100).catch((e) => {
-    cache = null;
-    throw e;
-  });
-  return cache;
+// Names and details of stocks already looked up, so a symbol is fetched once per page load.
+const known = new Map<string, Instrument>();
+const pending = new Set<string>();
+
+/** Details (name, exchange) for the given symbols, fetched on first use. */
+export function useInstrumentsFor(symbols: string[]): Map<string, Instrument> {
+  const [, bump] = useState(0);
+  const key = symbols.join(",");
+  useEffect(() => {
+    const missing = key.split(",").filter((s) => s && !known.has(s) && !pending.has(s));
+    if (!missing.length) return;
+    missing.forEach((s) => pending.add(s));
+    Api.instruments("", missing.length, missing)
+      .then((rows) => rows.forEach((i) => known.set(i.symbol, i)))
+      .catch(() => undefined)
+      .finally(() => {
+        missing.forEach((s) => pending.delete(s));
+        bump((n) => n + 1);
+      });
+  }, [key]);
+  return known;
 }
 
-export function useInstruments() {
-  const [list, setList] = useState<Instrument[]>([]);
+/** Ask the server as the user types: live mode has a couple of thousand stocks. */
+function useSearch(q: string, open: boolean, count: number): Instrument[] {
+  const [results, setResults] = useState<Instrument[]>([]);
   useEffect(() => {
-    loadInstruments().then(setList, () => undefined);
-  }, []);
-  return list;
+    if (!open) return;
+    let stale = false;
+    const t = setTimeout(
+      () => {
+        Api.instruments(q.trim(), count).then(
+          (rows) => {
+            if (stale) return;
+            rows.forEach((i) => known.set(i.symbol, i));
+            setResults(rows);
+          },
+          () => undefined,
+        );
+      },
+      q ? 150 : 0, // wait for a pause in typing
+    );
+    return () => {
+      stale = true; // an older, slower answer must not replace a newer one
+      clearTimeout(t);
+    };
+  }, [q, open, count]);
+  return results;
 }
 
 /**
@@ -43,23 +75,17 @@ export function SymbolSearch({
   exclude?: string[];
   className?: string;
 }) {
-  const all = useInstruments();
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
+  const found = useSearch(q, open, 8 + exclude.length);
   const [active, setActive] = useState(0);
   const box = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const listId = useId();
   useDismiss(open, () => setOpen(false), box);
 
-  const results = useMemo(() => {
-    const needle = q.trim().toUpperCase();
-    return all
-      .filter((i) => !exclude.includes(i.symbol))
-      .filter((i) => !needle || i.symbol.includes(needle) || i.name.toUpperCase().includes(needle))
-      .sort((a, b) => Number(b.symbol.startsWith(needle)) - Number(a.symbol.startsWith(needle)))
-      .slice(0, 8);
-  }, [all, q, exclude]);
+  // The server ranks the matches; only drop the ones already in the list.
+  const results = useMemo(() => found.filter((i) => !exclude.includes(i.symbol)).slice(0, 8), [found, exclude]);
 
   useEffect(() => {
     if (!hotkey) return;
@@ -134,11 +160,11 @@ export function SymbolSearch({
                 n === active && "bg-accent-soft",
               )}
             >
-              <span className="min-w-0">
-                <span className="text-sm font-semibold">{i.symbol}</span>
-                <span className="ml-2 truncate text-xs text-muted">{i.name}</span>
+              <span className="flex min-w-0 items-baseline gap-2">
+                <span className="shrink-0 text-sm font-semibold">{i.symbol}</span>
+                <span className="truncate text-xs text-muted">{i.name}</span>
               </span>
-              <span className="text-[0.7rem] text-faint">{i.exchange}</span>
+              <span className="shrink-0 text-[0.7rem] text-faint">{i.exchange}</span>
             </li>
           ))}
         </ul>
