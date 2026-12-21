@@ -12,10 +12,13 @@ data is shown only as your real FYERS account; paper trading keeps using simulat
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
 import secrets
 import threading
 import time
+from concurrent.futures import Future, ThreadPoolExecutor, wait
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal
 
@@ -39,6 +42,8 @@ BROKER = "fyers"
 APP_ID_RE = re.compile(r"^[A-Z0-9]{6,20}-\d{3}$")
 LOGIN_WINDOW = timedelta(minutes=10)
 SNAPSHOT_TTL_SECONDS = 5
+
+logger = logging.getLogger(__name__)
 
 NOT_CONFIGURED, NEEDS_LOGIN, CONNECTED, EXPIRED = "not_configured", "needs_login", "connected", "expired"
 
@@ -150,7 +155,7 @@ def complete_login(session: Session, http: httpx.Client, state: str, auth_code: 
         creds["connected_as"] = None
     _write(conn, creds)
     conn.status = CONNECTED
-    _SNAPSHOTS.pop(conn.id, None)
+    _ACCOUNTS.pop(conn.id, None)
     return conn
 
 
@@ -165,7 +170,7 @@ def disconnect(session: Session, workspace_id: str, http: httpx.Client) -> None:
         creds.pop(key, None)
     _write(conn, creds)
     conn.status = NEEDS_LOGIN
-    _SNAPSHOTS.pop(conn.id, None)
+    _ACCOUNTS.pop(conn.id, None)
 
 
 def remove(session: Session, workspace_id: str, http: httpx.Client) -> None:
@@ -177,40 +182,102 @@ def remove(session: Session, workspace_id: str, http: httpx.Client) -> None:
 
 # --- read-only account view -------------------------------------------------------------
 
-_SNAPSHOTS: dict[str, tuple[float, dict]] = {}
-_SNAPSHOT_LOCK = threading.Lock()
+# Each part of the account refreshes on its own, in the background, so one slow FYERS endpoint
+# (funds can take well over 10 s) never holds up the others. The page gets whatever is ready and
+# picks up the rest on its next refresh.
+PARTS = ("funds", "holdings", "positions")
+# How long a part stays fresh. Balances rarely change second to second, and funds is the slow one.
+PART_TTL_SECONDS = {"funds": 30.0, "holdings": SNAPSHOT_TTL_SECONDS, "positions": SNAPSHOT_TTL_SECONDS}
+FIRST_LOAD_WAIT_SECONDS = 8.0
+_POOL = ThreadPoolExecutor(max_workers=6, thread_name_prefix="fyers")
+_LOCK = threading.Lock()
+
+
+@dataclass
+class _Part:
+    data: object = None
+    fetched_at: float = 0.0
+    error: str | None = None
+    future: Future | None = None
+
+
+@dataclass
+class _AccountState:
+    token: str
+    parts: dict[str, _Part] = field(default_factory=lambda: {name: _Part() for name in PARTS})
+    expired: bool = False
+
+
+_ACCOUNTS: dict[str, _AccountState] = {}
+
+
+def _refresh(state: _AccountState, name: str, fetch) -> None:
+    try:
+        data = fetch()
+    except FyersSessionExpired:
+        with _LOCK:
+            state.expired = True
+        return
+    except FyersError as exc:
+        with _LOCK:
+            state.parts[name].error = str(exc)  # an older good value, if any, keeps showing
+        return
+    except Exception:
+        logger.exception("FYERS %s refresh failed", name)
+        with _LOCK:
+            state.parts[name].error = "Klynt hit an unexpected error reading it"
+        return
+    with _LOCK:
+        part = state.parts[name]
+        part.data, part.fetched_at, part.error = data, time.monotonic(), None
 
 
 def account(session: Session, workspace_id: str, http: httpx.Client) -> dict:
-    """Funds, holdings and today's positions, cached for a few seconds so several open tabs
-    cost FYERS one set of requests, not one each."""
+    """Funds, holdings and today's positions. Fresh parts are served from memory, so several open
+    tabs cost FYERS one set of requests, not one each."""
     conn = get_connection(session, workspace_id)
-    info = status(conn)
-    if conn is None or info["status"] != CONNECTED:
+    if conn is None or status(conn)["status"] != CONNECTED:
         raise FyersNotConnected("Log in to FYERS from the Brokers page first")
-    with _SNAPSHOT_LOCK:
-        hit = _SNAPSHOTS.get(conn.id)
-        if hit and time.monotonic() - hit[0] < SNAPSHOT_TTL_SECONDS:
-            return hit[1]
-        creds = read(conn)
-        client = FyersClient(creds["app_id"], creds["access_token"], http)
-        # Each part loads on its own: one slow or failing FYERS endpoint shouldn't hide the others.
+    creds = read(conn)
+    client = FyersClient(creds["app_id"], creds["access_token"], http)
+    fetchers = {"funds": client.funds, "holdings": client.holdings, "positions": client.positions}
+
+    waiting: list[Future] = []
+    with _LOCK:
+        state = _ACCOUNTS.get(conn.id)
+        if state is None or state.token != creds["access_token"]:  # first look, or a new login
+            state = _ACCOUNTS[conn.id] = _AccountState(token=creds["access_token"])
+        now = time.monotonic()
+        for name, part in state.parts.items():
+            running = part.future is not None and not part.future.done()
+            stale = part.data is None or now - part.fetched_at > PART_TTL_SECONDS[name]
+            if stale and not running:
+                part.future = _POOL.submit(_refresh, state, name, fetchers[name])
+                running = True
+            if running and part.data is None:
+                waiting.append(part.future)
+
+    if waiting:  # first load: give FYERS a moment before answering with what's ready
+        wait(waiting, timeout=FIRST_LOAD_WAIT_SECONDS)
+
+    with _LOCK:
+        if state.expired:
+            _ACCOUNTS.pop(conn.id, None)
+            conn.status = EXPIRED  # committed by the request's session
+            raise FyersSessionExpired("Your FYERS login has expired")
         parts: dict = {}
         unavailable: dict[str, str] = {}
-        for name, fetch in (("funds", client.funds), ("holdings", client.holdings), ("positions", client.positions)):
-            try:
-                parts[name] = fetch()
-            except FyersSessionExpired:
-                conn.status = EXPIRED  # committed by the request's session
-                raise
-            except FyersError as exc:
-                unavailable[name] = str(exc)
-        if len(unavailable) == 3:
-            raise FyersError(next(iter(unavailable.values())))
-        snapshot = _normalise(parts.get("funds"), parts.get("holdings"), parts.get("positions"))
-        snapshot["unavailable"] = unavailable
-        _SNAPSHOTS[conn.id] = (time.monotonic(), snapshot)
-        return snapshot
+        for name, part in state.parts.items():
+            if part.data is not None:
+                parts[name] = part.data
+            else:
+                unavailable[name] = part.error or "FYERS is taking a while to answer"
+    failed = [state.parts[n].error for n in PARTS if n in unavailable and state.parts[n].error]
+    if len(failed) == len(PARTS):
+        raise FyersError(failed[0])
+    snapshot = _normalise(parts.get("funds"), parts.get("holdings"), parts.get("positions"))
+    snapshot["unavailable"] = unavailable
+    return snapshot
 
 
 def _d(value) -> Decimal:
