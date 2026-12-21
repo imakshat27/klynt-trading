@@ -97,7 +97,7 @@ class PositionOut(BaseModel):
 
 
 class FyersAccountOut(BaseModel):
-    funds: FundsOut
+    funds: FundsOut | None
     holdings: list[HoldingOut]
     holdings_value: Decimal
     holdings_invested: Decimal
@@ -105,6 +105,8 @@ class FyersAccountOut(BaseModel):
     positions: list[PositionOut]
     positions_pnl: Decimal
     fetched_at: datetime
+    # Parts FYERS couldn't provide this time ("funds", "holdings", "positions") and why.
+    unavailable: dict[str, str] = {}
 
 
 def redirect_uri(request: Request) -> str:

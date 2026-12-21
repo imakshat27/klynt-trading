@@ -194,11 +194,21 @@ def account(session: Session, workspace_id: str, http: httpx.Client) -> dict:
             return hit[1]
         creds = read(conn)
         client = FyersClient(creds["app_id"], creds["access_token"], http)
-        try:
-            snapshot = _normalise(client.funds(), client.holdings(), client.positions())
-        except FyersSessionExpired:
-            conn.status = EXPIRED  # committed by the request's session
-            raise
+        # Each part loads on its own: one slow or failing FYERS endpoint shouldn't hide the others.
+        parts: dict = {}
+        unavailable: dict[str, str] = {}
+        for name, fetch in (("funds", client.funds), ("holdings", client.holdings), ("positions", client.positions)):
+            try:
+                parts[name] = fetch()
+            except FyersSessionExpired:
+                conn.status = EXPIRED  # committed by the request's session
+                raise
+            except FyersError as exc:
+                unavailable[name] = str(exc)
+        if len(unavailable) == 3:
+            raise FyersError(next(iter(unavailable.values())))
+        snapshot = _normalise(parts.get("funds"), parts.get("holdings"), parts.get("positions"))
+        snapshot["unavailable"] = unavailable
         _SNAPSHOTS[conn.id] = (time.monotonic(), snapshot)
         return snapshot
 
@@ -214,8 +224,11 @@ def _split_symbol(fyers_symbol: str) -> tuple[str, str]:
     return symbol or fyers_symbol, exchange
 
 
-def _normalise(funds: list[dict], holdings: dict, positions: dict) -> dict:
-    by_title = {row.get("title"): row for row in funds}
+def _normalise(funds: list[dict] | None, holdings: dict | None, positions: dict | None) -> dict:
+    """Missing parts (None) come back empty; the caller lists them under "unavailable"."""
+    holdings = holdings or {"overall": {}, "holdings": []}
+    positions = positions or {"overall": {}, "positions": []}
+    by_title = {row.get("title"): row for row in funds or []}
 
     def fund(title: str) -> Decimal:
         return _d(by_title.get(title, {}).get("equityAmount"))
@@ -242,7 +255,7 @@ def _normalise(funds: list[dict], holdings: dict, positions: dict) -> dict:
         "funds": {
             "available": fund("Available Balance"), "utilized": fund("Utilized Amount"),
             "total": fund("Total Balance"), "realized_pnl": fund("Realized Profit and Loss"),
-        },
+        } if funds is not None else None,
         "holdings": held,
         "holdings_value": _d(overall.get("total_current_value")),
         "holdings_invested": _d(overall.get("total_investment")),

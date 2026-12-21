@@ -23,6 +23,7 @@ class FakeFyers:
     def __init__(self) -> None:
         self.calls: list[httpx.Request] = []
         self.token_valid = True
+        self.holdings_timeouts = 0  # how many /holdings calls time out before one succeeds
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.calls.append(request)
@@ -44,6 +45,9 @@ class FakeFyers:
                 {"id": 4, "title": "Realized Profit and Loss", "equityAmount": -0.3, "commodityAmount": 0},
                 {"id": 10, "title": "Available Balance", "equityAmount": 57.85, "commodityAmount": 0},
             ]})
+        if path.endswith("/holdings") and self.holdings_timeouts:
+            self.holdings_timeouts -= 1
+            raise httpx.ReadTimeout("slow", request=request)
         if path.endswith("/holdings"):
             return httpx.Response(200, json={"s": "ok", "code": 200, "message": "",
                                              "overall": {"count_total": 1, "pnl_perc": 21.9, "total_current_value": 23.7,
@@ -165,3 +169,28 @@ def test_fyers_connection_never_takes_orders(authed, fake):
     assert r.status_code == 201
     assert authed.get("/api/v1/portfolio").json()["mode"] == "paper"
     assert not any("/orders" in c.url.path for c in fake.calls)
+
+
+def test_account_calls_send_the_sdk_headers(authed, fake):
+    _connect(authed)
+    authed.get("/api/v1/brokers/fyers/account")
+    funds = next(c for c in fake.calls if c.url.path.endswith("/funds"))
+    assert funds.headers["version"] == "3" and funds.headers["content-type"] == "application/json"
+
+
+def test_a_timeout_is_retried_once(authed, fake):
+    _connect(authed)
+    fake.holdings_timeouts = 1
+    acct = authed.get("/api/v1/brokers/fyers/account").json()
+    assert acct["unavailable"] == {} and acct["holdings"][0]["symbol"] == "IDEA"
+
+
+def test_one_failing_part_does_not_hide_the_rest(authed, fake):
+    _connect(authed)
+    fake.holdings_timeouts = 5
+    r = authed.get("/api/v1/brokers/fyers/account")
+    assert r.status_code == 200
+    acct = r.json()
+    assert "holdings" in acct["unavailable"] and "in time" in acct["unavailable"]["holdings"]
+    assert acct["funds"]["available"] == "57.85" and acct["positions"][0]["symbol"] == "SBIN"
+    assert acct["holdings"] == []
