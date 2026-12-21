@@ -12,6 +12,7 @@ from backend.brokers.fyers.client import (
     authorize_url,
     token_expiry,
 )
+from backend.brokers.fyers.service import _split_symbol
 
 
 def test_token_expires_at_the_next_0630_ist():
@@ -38,3 +39,9 @@ def test_rate_limiter_refuses_past_the_minute_budget():
         limiter.acquire()
     with pytest.raises(FyersError):
         limiter.acquire()
+
+
+@pytest.mark.parametrize(("raw", "want"), [("NSE:SBIN-EQ", ("SBIN", "NSE")), ("BSE:TCS-BE", ("TCS", "BSE")),
+                                          ("MCX:SILVERMIC20AUGFUT", ("SILVERMIC20AUGFUT", "MCX"))])
+def test_split_symbol(raw, want):
+    assert _split_symbol(raw) == want

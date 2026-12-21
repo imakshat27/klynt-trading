@@ -5,6 +5,7 @@ The API builds one Runtime at startup; tests build their own with an isolated da
 
 import threading
 
+import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
@@ -25,6 +26,8 @@ class Runtime:
         self._lock = threading.Lock()
         self.loop_status = "not started"
         self.hub = StreamHub()  # live push to browsers; see backend/streaming
+        # Outbound calls to brokers (FYERS). One pooled client; tests swap in a mock transport.
+        self.http = httpx.Client(timeout=10, follow_redirects=False)
 
     def broker(self, connection: BrokerConnection) -> BrokerAdapter:
         with self._lock:
