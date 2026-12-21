@@ -191,7 +191,7 @@ def evaluate(order: ProposedOrder, policy: PolicySnapshot, ctx: RiskContext) -> 
         if exposure > policy.max_position_value:
             v(Violation("max_position_exposure", f"Projected position {exposure:.2f} exceeds {policy.max_position_value}"))
     if order.side == Side.BUY and not (d.risk_reducing and pos < 0) and value > ctx.available_funds:
-        v(Violation("insufficient_funds", f"Order value {value:.2f} exceeds available funds {ctx.available_funds:.2f}"))
+        v(Violation("insufficient_funds", f"Order value ₹{value:,.2f} is more than your available funds, ₹{ctx.available_funds:,.2f}"))
     if ctx.allocation_remaining is not None and not d.risk_reducing and value > ctx.allocation_remaining:
         v(Violation("capital_allocation", f"Order value exceeds remaining allocation {ctx.allocation_remaining}"))
     if ctx.duplicate_of:

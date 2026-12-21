@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { Api, ApiError } from "@/lib/api";
-import { fmtPrice, fmtQty, money, num } from "@/lib/format";
+import { fmtPrice, fmtQty, money, nseOpen, num } from "@/lib/format";
 import { notifyTradingChanged } from "@/lib/hooks";
 import { useSession } from "@/lib/session";
 import type { OrderType, Portfolio, Product, Quote, Side } from "@/lib/types";
@@ -47,6 +47,8 @@ export function OrderTicket({
   const toast = useToast();
   const { mode } = useSession();
   const live = mode === "live";
+  // FYERS' API takes orders only during the session (no after-market orders).
+  const closed = live && !nseOpen();
   const [product, setProduct] = useState<Product>("CNC");
   const [confirming, setConfirming] = useState(false);
   const [type, setType] = useState<OrderType>("MARKET");
@@ -228,7 +230,11 @@ export function OrderTicket({
         </p>
       ) : null}
 
-      {live ? (
+      {closed ? (
+        <p className="rounded-2xl layer-well px-4 py-2.5 text-sm text-muted">
+          The market is closed. FYERS takes orders through its API from 9:15 to 3:30 on trading days.
+        </p>
+      ) : live ? (
         <p className="text-xs leading-snug text-danger">
           Live: this order goes to your FYERS account with real money. Practise in{" "}
           <Link href="/brokers" className="font-semibold underline underline-offset-2">paper mode</Link>.
@@ -240,7 +246,7 @@ export function OrderTicket({
         size="lg"
         tone={side === "BUY" ? "buy" : "sell"}
         busy={busy}
-        disabled={!(num(qty) > 0)}
+        disabled={closed || !(num(qty) > 0)}
       >
         {side === "BUY" ? "Buy" : "Sell"} {num(qty) > 0 ? fmtQty(qty) : ""} {symbol}
       </Button>
@@ -266,10 +272,7 @@ export function OrderTicket({
           <dt>Approx. value</dt>
           <dd className="font-medium text-text">{Number.isFinite(estimate) ? money(estimate) : "—"}</dd>
         </dl>
-        <p className="mt-3">
-          It goes to FYERS and the exchange straight away. Outside market hours it waits as an after-market
-          order and goes in at 9:15.
-        </p>
+        <p className="mt-3">It goes to FYERS and the exchange straight away.</p>
       </ConfirmDialog>
     </form>
   );
