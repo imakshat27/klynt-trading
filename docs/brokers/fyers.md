@@ -30,8 +30,10 @@ each one. Then:
   because FYERS tags allow only 1 to 30 letters and digits. That is how Klynt finds its own
   orders in the book; orders without one were placed elsewhere and are adopted as external.
 - **Product** is Delivery (CNC) by default, or Intraday.
-- Outside market hours the order is sent as an after-market order (`offlineOrder`), which FYERS
-  passes to the exchange at the next open.
+- Orders go out only during market hours, 9:15 to 15:30 IST on weekdays. FYERS' API refuses
+  after-market orders ("AMO order placement is not supported via API"), so outside those hours
+  Klynt rejects the order itself and the ticket says the market is closed. Exchange holidays
+  aren't modelled yet; FYERS rejects those orders with its own message.
 - While any live order is working, Klynt reads the order book and trade book every 5 seconds
   to pick up fills, cancellations and rejections.
 - Strategy and agent orders are refused in live mode (clause 6 below) until approvals exist.
