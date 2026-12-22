@@ -19,6 +19,7 @@ from backend.brokers.fyers.market import (
 from backend.core.domain import OrderStatus, Side
 from backend.core.models import BrokerConnection, Workspace
 from backend.market_data.feed import IST
+from backend.portfolio.service import position_day_pnl
 
 
 def ist(hour: int, minute: int = 0, day: int = 21) -> datetime:
@@ -121,6 +122,32 @@ def test_selling_part_of_a_holding_keeps_its_cost():
 def test_selling_a_whole_holding_leaves_nothing_open():
     [p] = merge_positions([_holding("SBIN", "10", "500")], [_position("SBIN", "-10", "600", realized="1000")])
     assert p.quantity == 0 and p.realized_pnl == 1000
+
+
+def _today(holdings, positions, last, prev_close):
+    [p] = merge_positions(holdings, positions)
+    return position_day_pnl(p, Decimal(last), Decimal(prev_close))
+
+
+def test_buying_today_is_not_a_profit():
+    # Bought 3 at 5.74 and the price hasn't moved: spending money made nothing.
+    assert _today([], [_position("IDEA", "3", "5.74")], "5.74", "5.50") == 0
+    # It ticks up 0.10: 3 shares made 0.30, measured from the price paid, not yesterday's close.
+    assert _today([], [_position("IDEA", "3", "5.74")], "5.84", "5.50") == Decimal("0.30")
+
+
+def test_shares_held_overnight_count_from_yesterdays_close():
+    assert _today([_holding("SBIN", "10", "500")], [], "610", "600") == 100
+
+
+def test_selling_a_holding_today_counts_the_sale_against_yesterdays_close():
+    # Sold 4 of 10 at 605 (close 600); the other 6 are at 610: 4 x 5 + 6 x 10.
+    got = _today([_holding("SBIN", "10", "500")], [_position("SBIN", "-4", "605", realized="420")], "610", "600")
+    assert got == 80
+
+
+def test_a_round_trip_today_counts_what_it_booked():
+    assert _today([], [_position("IDEA", "0", "0", realized="1.20")], "6", "5.5") == Decimal("1.20")
 
 
 def test_order_book_rows_map_to_klynt_statuses():
