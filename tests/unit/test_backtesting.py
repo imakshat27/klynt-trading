@@ -6,8 +6,9 @@ from decimal import Decimal
 
 import pytest
 
+from backend.backtesting.book import affordable
 from backend.backtesting.costs import charges
-from backend.backtesting.engine import affordable, run
+from backend.backtesting.engine import run
 from backend.core.database import session_scope
 from backend.core.models import DailyBar, PriceHistoryDay
 from backend.market_data.history import Bar
