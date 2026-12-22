@@ -171,6 +171,7 @@ export function TopBar() {
                     <div className="my-1 border-t border-line-soft" />
                   </div>
                   <MenuItem onSelect={() => (router.push("/brokers"), close())}>Brokers</MenuItem>
+                  <MenuItem onSelect={() => (router.push("/history"), close())}>Price history</MenuItem>
                   <div className="my-1 border-t border-line-soft" />
                   <MenuItem tone="danger" onSelect={logout}>
                     Log out

@@ -246,3 +246,33 @@ export interface FyersAccount {
   /** Parts FYERS couldn't provide this time, with the reason. */
   unavailable: Partial<Record<"funds" | "holdings" | "positions", string>>;
 }
+
+export interface HistoryImportJob {
+  running: boolean;
+  start: string | null;
+  end: string | null;
+  total: number;
+  done: number;
+  failed: number;
+  current: string | null;
+  message: string | null;
+  finished_at: string | null;
+}
+
+export interface PriceHistory {
+  first_date: string | null;
+  last_date: string | null;
+  trading_days: number;
+  failed_days: number;
+  stocks: number;
+  job: HistoryImportJob;
+}
+
+export interface DailyBar {
+  date: string;
+  open: string;
+  high: string;
+  low: string;
+  close: string;
+  volume: number;
+}
