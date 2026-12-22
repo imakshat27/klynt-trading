@@ -5,6 +5,7 @@ from decimal import Decimal
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
     Boolean,
     ForeignKey,
     Index,
@@ -245,3 +246,33 @@ class BrokerApiUsage(Base):
     trading_date: Mapped[str] = mapped_column(String(10), primary_key=True)  # exchange-local date
     bucket: Mapped[str] = mapped_column(String(20), primary_key=True)  # e.g. "data"
     used: Mapped[int] = mapped_column(Integer, default=0)
+
+
+# --- Price history (Phase 2: backtesting) --------------------------------------------------
+
+
+class DailyBar(Base):
+    """One trading day of one stock: open, high, low, close and volume, from NSE's bhavcopy."""
+
+    __tablename__ = "daily_bars"
+
+    exchange: Mapped[str] = mapped_column(String(8), primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(40), primary_key=True)
+    trading_date: Mapped[str] = mapped_column(String(10), primary_key=True, index=True)  # 2026-12-18
+    open: Mapped[Decimal] = mapped_column(Money)
+    high: Mapped[Decimal] = mapped_column(Money)
+    low: Mapped[Decimal] = mapped_column(Money)
+    close: Mapped[Decimal] = mapped_column(Money)
+    volume: Mapped[int] = mapped_column(BigInteger, default=0)
+
+
+class PriceHistoryDay(Base):
+    """Which days' files have been fetched, so an import never downloads the same day twice."""
+
+    __tablename__ = "price_history_days"
+
+    trading_date: Mapped[str] = mapped_column(String(10), primary_key=True)
+    status: Mapped[str] = mapped_column(String(12))  # imported | no_trading | failed
+    rows: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    fetched_at: Mapped[datetime] = _created()

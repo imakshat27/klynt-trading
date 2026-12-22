@@ -16,6 +16,7 @@ from redis.exceptions import RedisError
 from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 
+from backend.api.history_routes import router as history_router
 from backend.api.routes import router
 from backend.brokers.base.adapter import BrokerError
 from backend.brokers.fyers.instruments import sync_instruments
@@ -109,6 +110,16 @@ async def _instrument_loop(runtime: Runtime) -> None:
         await asyncio.sleep(6 * 3600)
 
 
+async def _price_history_loop(runtime: Runtime) -> None:
+    """Every half hour, fetch any recent days' NSE prices still missing (after the first import)."""
+    while True:
+        try:
+            await asyncio.to_thread(runtime.history.catch_up)
+        except Exception:
+            logger.exception("Price history catch-up failed; trying again later")
+        await asyncio.sleep(1800)
+
+
 def create_app(runtime: Runtime | None = None, *, run_market_loop: bool | None = None) -> FastAPI:
     run_loop = settings.simulated_market if run_market_loop is None else run_market_loop
 
@@ -120,7 +131,8 @@ def create_app(runtime: Runtime | None = None, *, run_market_loop: bool | None =
         rt.live_quote_sink = lambda source, quotes: rt.hub.publish_quotes(
             [quote_payload(q) for q in quotes], source=source)
         rt.start_live_polling = run_loop
-        tasks = [asyncio.create_task(_market_loop(rt)), asyncio.create_task(_instrument_loop(rt))] if run_loop else []
+        tasks = [asyncio.create_task(_market_loop(rt)), asyncio.create_task(_instrument_loop(rt)),
+                 asyncio.create_task(_price_history_loop(rt))] if run_loop else []
         yield
         for task in tasks:
             task.cancel()
@@ -138,6 +150,7 @@ def create_app(runtime: Runtime | None = None, *, run_market_loop: bool | None =
     app.router.routes.extend(router.routes)
     app.router.routes.extend(stream_router.routes)
     app.router.routes.extend(fyers_router.routes)
+    app.router.routes.extend(history_router.routes)
 
     @app.exception_handler(BrokerError)
     async def broker_unavailable(_request, exc: BrokerError):

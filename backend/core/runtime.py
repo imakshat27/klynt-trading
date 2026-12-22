@@ -19,6 +19,7 @@ from backend.core.database import session_scope
 from backend.core.domain import ExecutionMode
 from backend.core.models import BrokerConnection
 from backend.market_data.feed import DEMO_INSTRUMENTS, Candle, Quote, SimulatedFeed
+from backend.market_data.history import HistoryImporter
 from backend.streaming.hub import StreamHub
 
 
@@ -50,6 +51,13 @@ class Runtime:
         # Outbound calls to brokers (FYERS). One pooled client; tests swap in a mock transport.
         self.http = httpx.Client(timeout=10, follow_redirects=False,
                                  limits=httpx.Limits(keepalive_expiry=5))  # don't reuse long-idle connections
+        self._history = HistoryImporter(session_factory, self.http)
+
+    @property
+    def history(self) -> HistoryImporter:
+        """Downloads NSE's daily prices for backtests (one import at a time)."""
+        self._history.http = self.http  # tests swap in a mock transport after start-up
+        return self._history
 
     def broker(self, connection: BrokerConnection) -> BrokerAdapter:
         with self._lock:

@@ -9,8 +9,10 @@ import type {
   AuditEvent,
   Brokers,
   Candle,
+  DailyBar,
   Execution,
   FyersAccount,
+  HistoryImportJob,
   Instrument,
   Me,
   Order,
@@ -18,6 +20,7 @@ import type {
   OrderInput,
   Portfolio,
   Position,
+  PriceHistory,
   Quote,
   RiskPolicy,
   RiskViolation,
@@ -130,4 +133,9 @@ export const Api = {
   fyersAccount: () => api<FyersAccount>(`${v1}/brokers/fyers/account`),
   setMode: (mode: "paper" | "live", confirm?: string) =>
     api<{ mode: "paper" | "live"; connection_id: string }>(`${v1}/brokers/mode`, { method: "POST", json: { mode, confirm } }),
+
+  priceHistory: () => api<PriceHistory>(`${v1}/history`),
+  importHistory: (years: number) => api<PriceHistory>(`${v1}/history/import`, { method: "POST", json: { years } }),
+  stopHistoryImport: () => api<HistoryImportJob>(`${v1}/history/import/stop`, { method: "POST" }),
+  dailyBars: (symbol: string) => api<DailyBar[]>(`${v1}/history/bars?${new URLSearchParams({ symbol })}`),
 };
