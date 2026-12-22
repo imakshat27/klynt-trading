@@ -383,6 +383,7 @@ export interface StrategyRun {
   position: { quantity: number; entry_date: string; entry_price: string; pnl: string } | null;
   next_order: Signal;
   problem: string | null;
+  live_budget: string | null;
 }
 
 export interface StrategyRunDay {
@@ -409,6 +410,43 @@ export interface StrategyRunEvent {
 }
 
 export interface StrategyRunDetail extends StrategyRun {
+  live_shares: number;
   days: StrategyRunDay[];
   events: StrategyRunEvent[];
+}
+
+export interface OrderSuggestion {
+  id: string;
+  run_id: string;
+  strategy: string;
+  symbol: string;
+  side: Side;
+  created_at: string;
+  signal_date: string;
+  close: string;
+  note: string;
+  expires_at: string;
+  state: "open" | "sending" | "sent" | "dismissed" | "withdrawn" | "expired";
+  order_id: string | null;
+  order_status: OrderStatus | null;
+  filled_quantity: string | null;
+  average_price: string | null;
+  problem: string | null;
+}
+
+export interface SuggestionPreview {
+  side: Side;
+  blocked: string | null;
+  quantity: number;
+  limit_price: string | null;
+  last_price: string | null;
+  value: string | null;
+  charges: string | null;
+  warnings: string[];
+}
+
+export interface SuggestionResult {
+  order_id: string;
+  status: OrderStatus;
+  rejection_reason: string | null;
 }

@@ -27,10 +27,13 @@ import type {
   Quote,
   RiskPolicy,
   RiskViolation,
+  OrderSuggestion,
   StrategyRun,
   StrategyRunDetail,
   StrategyRunInput,
   StrategyTemplate,
+  SuggestionPreview,
+  SuggestionResult,
   SystemHealth,
   Watchlist,
 } from "./types";
@@ -157,5 +160,12 @@ export const Api = {
   controlStrategy: (id: string, action: "pause" | "resume" | "stop") =>
     api<StrategyRunDetail>(`${v1}/strategies/runs/${id}/${action}`, { method: "POST" }),
   deleteStrategy: (id: string) => api<void>(`${v1}/strategies/runs/${id}`, { method: "DELETE" }),
+  setLiveBudget: (id: string, budget: string | null) =>
+    api<StrategyRunDetail>(`${v1}/strategies/runs/${id}/live`, { method: "POST", json: { budget } }),
+  suggestions: () => api<OrderSuggestion[]>(`${v1}/suggestions?limit=100`),
+  previewSuggestion: (id: string) => api<SuggestionPreview>(`${v1}/suggestions/${id}/preview`),
+  approveSuggestion: (id: string, body: { quantity: number; limit_price: string }) =>
+    api<SuggestionResult>(`${v1}/suggestions/${id}/approve`, { method: "POST", json: body }),
+  dismissSuggestion: (id: string) => api<void>(`${v1}/suggestions/${id}/dismiss`, { method: "POST" }),
   deleteBacktest: (id: string) => api<void>(`${v1}/backtests/${id}`, { method: "DELETE" }),
 };
