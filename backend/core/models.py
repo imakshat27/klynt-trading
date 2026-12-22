@@ -330,6 +330,8 @@ class StrategyRun(Base):
     benchmark: Mapped[Decimal] = mapped_column(Money)
     book: Mapped[dict] = mapped_column(JSON)  # cash, position, waiting order, buy-and-hold shares
     problem: Mapped[str | None] = mapped_column(Text, nullable=True)  # why it isn't moving forward
+    # Real money it may suggest spending on each purchase. None: it stays on paper only.
+    live_budget: Mapped[Decimal | None] = mapped_column(Money, nullable=True)
 
 
 class StrategyRunDay(Base):
@@ -363,3 +365,26 @@ class StrategyRunEvent(Base):
     charges: Mapped[Decimal | None] = mapped_column(Money, nullable=True)
     pnl: Mapped[Decimal | None] = mapped_column(Money, nullable=True)
     detail: Mapped[str] = mapped_column(Text, default="")
+
+
+class OrderSuggestion(Base):
+    """A real order a strategy would like to place. It does nothing until the user approves it, and
+    lapses at the market close of `expires_on`. The order's own progress is in `orders`, found by
+    client_order_id."""
+
+    __tablename__ = "order_suggestions"
+    __table_args__ = (UniqueConstraint("run_id", "signal_date"),)
+
+    id: Mapped[str] = _id("sug")
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    run_id: Mapped[str] = mapped_column(ForeignKey("strategy_runs.id", ondelete="CASCADE"))
+    created_at: Mapped[datetime] = _created()
+    symbol: Mapped[str] = mapped_column(String(40))
+    side: Mapped[str] = mapped_column(String(4))
+    signal_date: Mapped[str] = mapped_column(String(10))  # the close it was decided on
+    close: Mapped[Decimal] = mapped_column(Money)  # that day's closing price
+    expires_on: Mapped[str] = mapped_column(String(10))
+    status: Mapped[str] = mapped_column(String(12))  # pending | sent | dismissed | withdrawn
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    client_order_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    sent_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)

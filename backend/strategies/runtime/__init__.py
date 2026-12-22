@@ -34,6 +34,7 @@ from backend.backtesting.engine import buy_and_hold
 from backend.core.database import session_scope, utcnow
 from backend.core.domain import ActorType
 from backend.core.models import (
+    OrderSuggestion,
     PriceHistoryDay,
     RiskPolicy,
     StrategyRun,
@@ -44,6 +45,7 @@ from backend.market_data.adjust import adjust
 from backend.market_data.feed import IST
 from backend.market_data.history import FAILED, IMPORTED, bars_for, to_bars
 from backend.strategies.base import ParamError, Signal
+from backend.strategies.runtime import suggestions
 from backend.strategies.templates import TEMPLATES
 
 logger = logging.getLogger(__name__)
@@ -112,8 +114,8 @@ def _store(run: StrategyRun, book: Book, hold: tuple[int, Decimal] | None) -> No
 class StrategyRunner:
     def __init__(self, session_factory: sessionmaker) -> None:
         self.session_factory = session_factory
-        # One change at a time: the evening loop and a click on Pause must not overlap.
-        self._lock = threading.Lock()
+        # One change at a time: the evening loop and a click on Pause or Approve must not overlap.
+        self.lock = threading.Lock()
 
     # --- controls ----------------------------------------------------------------------
 
@@ -127,7 +129,7 @@ class StrategyRunner:
         except ParamError as exc:
             raise RunError(str(exc)) from exc
         symbol = inp.symbol.strip().upper()
-        with self._lock, session_scope(self.session_factory) as s:
+        with self.lock, session_scope(self.session_factory) as s:
             _refuse_if_stopped(s, workspace_id)
             count = s.scalar(select(func.count()).select_from(StrategyRun).where(
                 StrategyRun.workspace_id == workspace_id, StrategyRun.status != STOPPED)) or 0
@@ -172,14 +174,14 @@ class StrategyRunner:
             return run.id
 
     def pause(self, workspace_id: str, actor_id: str | None, run_id: str, now: datetime | None = None) -> None:
-        with self._lock, session_scope(self.session_factory) as s:
+        with self.lock, session_scope(self.session_factory) as s:
             run = _get(s, workspace_id, run_id)
             if run.status != RUNNING:
                 raise RunError("Only a running strategy can be paused")
             self._pause(s, run, now or utcnow(), actor_id, "")
 
     def pause_all(self, workspace_id: str, actor_id: str | None, reason: str, now: datetime | None = None) -> int:
-        with self._lock, session_scope(self.session_factory) as s:
+        with self.lock, session_scope(self.session_factory) as s:
             runs = list(s.scalars(select(StrategyRun).where(StrategyRun.workspace_id == workspace_id,
                                                             StrategyRun.status == RUNNING)))
             for run in runs:
@@ -190,9 +192,10 @@ class StrategyRunner:
         run.status = PAUSED
         _event(s, run, _switch(run, now, active=False), "PAUSED", detail=reason)
         _audit(s, run, actor_id, "paused", {"reason": reason} if reason else {})
+        _suggest(s, run, now)
 
     def resume(self, workspace_id: str, actor_id: str | None, run_id: str, now: datetime | None = None) -> None:
-        with self._lock, session_scope(self.session_factory) as s:
+        with self.lock, session_scope(self.session_factory) as s:
             _refuse_if_stopped(s, workspace_id)
             run = _get(s, workspace_id, run_id)
             if run.status != PAUSED:
@@ -200,10 +203,11 @@ class StrategyRunner:
             run.status = RUNNING
             _event(s, run, _switch(run, now or utcnow(), active=True), "RESUMED")
             _audit(s, run, actor_id, "resumed", {})
+            _suggest(s, run, now or utcnow())
 
     def stop(self, workspace_id: str, actor_id: str | None, run_id: str, now: datetime | None = None) -> None:
         """Stop for good. Shares still held are sold at the next open."""
-        with self._lock, session_scope(self.session_factory) as s:
+        with self.lock, session_scope(self.session_factory) as s:
             run = _get(s, workspace_id, run_id)
             if run.status in (STOPPING, STOPPED):
                 raise RunError("This strategy is already stopped")
@@ -215,14 +219,29 @@ class StrategyRunner:
             run.status = STOPPING if may_hold else STOPPED
             _event(s, run, day, run.status.upper())
             _audit(s, run, actor_id, "stopped", {})
+            _suggest(s, run, now or utcnow())
+
+    def set_live(self, workspace_id: str, actor_id: str | None, run_id: str, budget: Decimal | None,
+                 now: datetime | None = None) -> None:
+        """Start suggesting real orders of up to `budget` each, or stop with None."""
+        now = now or utcnow()
+        with self.lock, session_scope(self.session_factory) as s:
+            run = _get(s, workspace_id, run_id)
+            if run.status not in (RUNNING, PAUSED):
+                raise RunError("This strategy has ended")
+            run.live_budget = budget
+            _event(s, run, now.astimezone(IST).date(), "LIVE_OFF" if budget is None else "LIVE_ON", price=budget)
+            _audit(s, run, actor_id, "live_off" if budget is None else "live_on",
+                   {} if budget is None else {"budget": str(budget)})
+            _suggest(s, run, now)
 
     def delete(self, workspace_id: str, actor_id: str | None, run_id: str) -> None:
-        with self._lock, session_scope(self.session_factory) as s:
+        with self.lock, session_scope(self.session_factory) as s:
             run = _get(s, workspace_id, run_id)
             if run.status != STOPPED:
                 raise RunError("Stop the strategy before deleting it")
             _audit(s, run, actor_id, "deleted", {"strategy": run.strategy, "symbol": run.symbol})
-            for model in (StrategyRunDay, StrategyRunEvent):
+            for model in (StrategyRunDay, StrategyRunEvent, OrderSuggestion):
                 s.query(model).filter(model.run_id == run_id).delete(synchronize_session=False)
             s.delete(run)
 
@@ -234,7 +253,7 @@ class StrategyRunner:
             day = s.scalar(select(func.min(StrategyRun.last_day)).where(StrategyRun.status != STOPPED))
         return date.fromisoformat(day) if day else None
 
-    def advance_all(self) -> int:
+    def advance_all(self, now: datetime | None = None) -> int:
         """Process every new day for every run. Returns the number of run-days processed."""
         with session_scope(self.session_factory) as s:
             ids = list(s.scalars(select(StrategyRun.id).where(StrategyRun.status != STOPPED)
@@ -244,6 +263,9 @@ class StrategyRunner:
             try:
                 while self._advance(run_id):
                     done += 1
+                with self.lock, session_scope(self.session_factory) as s:
+                    if run := s.get(StrategyRun, run_id):
+                        _suggest(s, run, now or utcnow())
             except Exception:  # one broken run must not hold up the others
                 logger.exception("Strategy run %s could not process a day", run_id)
                 with session_scope(self.session_factory) as s:
@@ -254,7 +276,7 @@ class StrategyRunner:
 
     def _advance(self, run_id: str) -> bool:
         """Process the next day, in one transaction. False if there isn't one to process."""
-        with self._lock, session_scope(self.session_factory) as s:
+        with self.lock, session_scope(self.session_factory) as s:
             run = s.get(StrategyRun, run_id)
             if run is None or run.status == STOPPED:
                 return False
@@ -339,6 +361,13 @@ def _next_day(s: Session, last: date, until: date = date.max) -> tuple[date | No
             return None, day
         day += timedelta(days=1)
     return None, None
+
+
+def _suggest(s: Session, run: StrategyRun, now: datetime) -> None:
+    s.flush()
+    # Old decisions, or decisions with prices still missing, aren't worth real money.
+    caught_up = _next_day(s, date.fromisoformat(run.last_day)) == (None, None)
+    suggestions.refresh(s, run, now, on=run.status == RUNNING and caught_up, active=lambda day: is_active(run, day))
 
 
 def _split_hold(hold: tuple[int, Decimal], ratio: Fraction, price: Decimal) -> tuple[int, Decimal]:
