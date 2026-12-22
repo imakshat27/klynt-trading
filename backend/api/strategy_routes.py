@@ -5,6 +5,7 @@
     GET    /api/v1/strategies/runs/{id}         one, with its daily log and events
     POST   /api/v1/strategies/runs/{id}/pause   keep what it holds, stop trading
     POST   /api/v1/strategies/runs/{id}/resume
+    POST   /api/v1/strategies/runs/{id}/live    suggest real orders up to a budget, or stop
     POST   /api/v1/strategies/runs/{id}/stop    sell at the next open and finish
     DELETE /api/v1/strategies/runs/{id}         only once stopped
 """
@@ -28,6 +29,7 @@ from backend.core.models import StrategyRun, StrategyRunDay, StrategyRunEvent
 from backend.core.runtime import Runtime
 from backend.strategies.base import Signal
 from backend.strategies.runtime import RunError, RunInput, next_order
+from backend.strategies.runtime.suggestions import shares_bought
 
 router = APIRouter(prefix="/api/v1/strategies/runs", tags=["strategies"])
 
@@ -38,6 +40,10 @@ class RunIn(BaseModel):
     symbol: str = Field(min_length=1, max_length=40)
     capital: Decimal = Field(ge=100, le=1_000_000_000, decimal_places=2)
     slippage_pct: Decimal = Field(default=Decimal("0.1"), ge=0, le=5, decimal_places=4)
+
+
+class LiveIn(BaseModel):
+    budget: Decimal | None = Field(ge=100, le=1_000_000_000, decimal_places=2)  # null: stop suggesting
 
 
 class PositionOut(BaseModel):
@@ -65,6 +71,7 @@ class RunOut(BaseModel):
     position: PositionOut | None
     next_order: Signal  # HOLD = nothing to do at the next open
     problem: str | None
+    live_budget: Decimal | None  # None: paper only
 
 
 class DayOut(BaseModel):
@@ -91,6 +98,7 @@ class EventOut(BaseModel):
 
 
 class RunDetailOut(RunOut):
+    live_shares: int  # real shares bought through it and not yet sold
     days: list[DayOut]  # oldest first
     events: list[EventOut]  # newest first
 
@@ -99,7 +107,8 @@ def _out(run: StrategyRun) -> dict:
     p = run.book["position"]
     return {
         **{k: getattr(run, k) for k in ("id", "created_at", "strategy", "params", "symbol", "capital", "status",
-                                        "last_day", "last_price_day", "last_close", "equity", "benchmark", "problem")},
+                                        "last_day", "last_price_day", "last_close", "equity", "benchmark", "problem",
+                                        "live_budget")},
         "begins": run.schedule[0]["from"], "cash": Decimal(run.book["cash"]), "next_order": next_order(run),
         "position": p and PositionOut(
             quantity=p["quantity"], entry_date=p["entry_date"], entry_price=Decimal(p["entry_price"]),
@@ -121,7 +130,7 @@ def _detail(session: Session, principal: Principal, run_id: str) -> RunDetailOut
                            note=d.note, active=d.active))
     events = session.scalars(select(StrategyRunEvent).where(StrategyRunEvent.run_id == run_id)
                              .order_by(StrategyRunEvent.id.desc()))
-    return RunDetailOut(**_out(run), days=days,
+    return RunDetailOut(**_out(run), days=days, live_shares=shares_bought(session, run),
                         events=[EventOut(**{k: getattr(e, k) for k in EventOut.model_fields}) for e in events])
 
 
@@ -154,6 +163,15 @@ def list_runs(session: Session = Depends(get_session), me: Principal = Depends(c
 @router.get("/{run_id}", response_model=RunDetailOut)
 def get_run(run_id: str, session: Session = Depends(get_session),
             me: Principal = Depends(current_user)) -> RunDetailOut:
+    return _detail(session, me, run_id)
+
+
+@router.post("/{run_id}/live", response_model=RunDetailOut)
+def set_live(run_id: str, body: LiveIn, session: Session = Depends(get_session),
+             runtime: Runtime = Depends(get_runtime), me: Principal = Depends(current_user)) -> RunDetailOut:
+    session.commit()
+    with _explained():
+        runtime.strategies.set_live(me.workspace_id, me.user_id, run_id, body.budget)
     return _detail(session, me, run_id)
 
 

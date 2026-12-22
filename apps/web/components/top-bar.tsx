@@ -32,6 +32,8 @@ export function TopBar() {
   const toast = useToast();
   const { me, mode, emergencyStop, refreshHealth } = useSession();
   const { theme, setTheme, density, setDensity } = usePrefs();
+  const suggestions = useTradingPoll(Api.suggestions, 60_000);
+  const waiting = suggestions.data?.filter((s) => s.state === "open").length ?? 0;
   const [confirmStop, setConfirmStop] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -87,6 +89,7 @@ export function TopBar() {
                   )}
                 >
                   {t.label}
+                  {t.href === "/strategies" && waiting ? <Waiting count={waiting} /> : null}
                 </Link>
               );
             })}
@@ -167,6 +170,7 @@ export function TopBar() {
                     {TABS.map((t) => (
                       <MenuItem key={t.href} onSelect={() => (router.push(t.href), close())}>
                         {t.label}
+                        {t.href === "/strategies" && waiting ? <Waiting count={waiting} /> : null}
                       </MenuItem>
                     ))}
                     <div className="my-1 border-t border-line-soft" />
@@ -223,6 +227,18 @@ export function TopBar() {
         Risk page.
       </ConfirmDialog>
     </>
+  );
+}
+
+/** How many suggested orders need an answer. */
+function Waiting({ count }: { count: number }) {
+  return (
+    <span
+      aria-label={`${count} waiting for your approval`}
+      className="ml-1.5 inline-grid h-[1.1rem] min-w-[1.1rem] place-items-center rounded-full bg-danger px-1 text-[0.6875rem] leading-none font-bold text-white"
+    >
+      {count}
+    </span>
   );
 }
 

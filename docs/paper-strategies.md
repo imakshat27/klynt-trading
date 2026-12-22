@@ -4,7 +4,8 @@ A backtest asks how a strategy would have done on old prices. A paper run asks h
 prices nobody has seen yet, which is the harder test. Backtest a strategy, press **Run on paper**,
 and it carries on from the next trading day under **Strategies**.
 
-Each run has its own pretend money. It never touches your broker, and it isn't part of the paper
+Each run has its own pretend money. It never touches your broker unless you turn on
+[real order suggestions](live-suggestions.md) and approve one, and it isn't part of the paper
 account on the Portfolio page: that account uses simulated prices, because FYERS' terms rule out
 paper trading on theirs. Runs use NSE's published daily prices instead.
 

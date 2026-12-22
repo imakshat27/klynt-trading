@@ -295,7 +295,7 @@ def test_cancel_and_modify_a_live_order(authed, live):
     assert r.status_code == 200 and r.json()["status"] == "CANCELLED"
 
 
-def test_automated_orders_cannot_go_live(authed, live):
+def test_unapproved_automated_orders_cannot_go_live(authed, live):
     runtime = authed.app.state.runtime
     me = authed.get("/api/v1/auth/me").json()
     with pytest.raises(OrderError) as refused:

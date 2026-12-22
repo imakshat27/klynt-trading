@@ -8,7 +8,9 @@ import { DataTable, type Column } from "@/components/data-table";
 import { Metric, Pnl } from "@/components/market";
 import { Button, ConfirmDialog, cx, Empty, Panel, Tag } from "@/components/ui";
 import { fmtDay, fmtPct, fmtPrice, fmtQty, money, num, plainPct } from "@/lib/format";
-import type { StrategyRun, StrategyRunDay, StrategyRunDetail, StrategyRunEvent, StrategyTemplate } from "@/lib/types";
+import type { OrderSuggestion, StrategyRun, StrategyRunDay, StrategyRunDetail, StrategyRunEvent, StrategyTemplate } from "@/lib/types";
+
+import { LivePanel } from "./live-panel";
 
 export const STATUS = {
   running: { label: "Running", tone: "up" },
@@ -39,12 +41,16 @@ function situation(r: StrategyRun): string {
 export function RunDetail({
   run,
   template,
+  suggestions,
   busy,
   onAction,
+  onBudget,
 }: {
   run: StrategyRunDetail;
   template?: StrategyTemplate;
+  suggestions: OrderSuggestion[];
   busy: boolean;
+  onBudget: (budget: string | null) => Promise<void>;
   onAction: (action: "pause" | "resume" | "stop" | "delete") => Promise<void>;
 }) {
   const [confirm, setConfirm] = useState<"stop" | "delete" | null>(null);
@@ -127,6 +133,8 @@ export function RunDetail({
         </div>
       </Panel>
 
+      <LivePanel run={run} suggestions={suggestions} busy={busy} onBudget={onBudget} />
+
       <Panel title="Value over time">
         {curve.length ? (
           <EquityChart curve={curve} />
@@ -158,7 +166,7 @@ export function RunDetail({
       >
         {confirm === "delete"
           ? "Its results, trades and decisions are removed. This can't be undone."
-          : "Any shares it holds are sold at the next open, and it can't be started again. Its history stays. To stop trading for a while instead, pause it."}
+          : `${run.live_shares ? `The ${fmtQty(run.live_shares)} real shares you bought through it are not sold: do that yourself from the Terminal. ` : ""}Any pretend shares it holds are sold at the next open, and it can't be started again. Its history stays. To stop trading for a while instead, pause it.`}
       </ConfirmDialog>
     </div>
   );
@@ -191,6 +199,10 @@ function describeEvent(e: StrategyRunEvent): string {
       return `Wanted to ${e.detail === "BUY" ? "buy" : "sell"}, but it was paused`;
     case "SPLIT":
       return `${e.detail} split or bonus issue. It now holds ${shares(e.quantity)}`;
+    case "LIVE_ON":
+      return `Real order suggestions turned on, up to ${money(e.price)} each`;
+    case "LIVE_OFF":
+      return "Real order suggestions turned off";
     case "GAP":
       return `Opened ${e.detail} from the last close. Check for a bonus issue or demerger, which Klynt couldn't recognise`;
     default:

@@ -5,11 +5,12 @@ import { useEffect, useState } from "react";
 
 import { PageHeader } from "@/components/app-shell";
 import { returnPct, RunDetail, STATUS } from "@/components/strategies/run-detail";
+import { SuggestionsPanel } from "@/components/strategies/suggestions";
 import { StrategyTabs } from "@/components/strategies/tabs";
 import { Button, cx, Empty, Panel, Tag, useToast } from "@/components/ui";
 import { Api, ApiError } from "@/lib/api";
 import { fmtPct, money, trend } from "@/lib/format";
-import { usePoll } from "@/lib/hooks";
+import { usePoll, useTradingPoll } from "@/lib/hooks";
 import type { StrategyRun, StrategyRunDetail, StrategyTemplate } from "@/lib/types";
 
 const message = (e: unknown) => (e instanceof ApiError ? e.message : String(e));
@@ -19,6 +20,7 @@ export default function StrategiesPage() {
   const toast = useToast();
   const templates = usePoll(Api.strategyTemplates, 600_000);
   const runs = usePoll(Api.strategyRuns, 30_000);
+  const suggestions = useTradingPoll(Api.suggestions, 30_000);
   const [picked, setPicked] = useState<string | null>(null);
   const [detail, setDetail] = useState<StrategyRunDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -31,7 +33,9 @@ export default function StrategiesPage() {
 
   // Reload the detail when another is picked, or when the list shows this one has moved on.
   const id = selected?.id;
-  const version = selected && `${selected.last_day} ${selected.status} ${selected.problem}`;
+  const mine = (suggestions.data ?? []).filter((s) => s.run_id === id);
+  const fills = mine.map((s) => s.filled_quantity).join();
+  const version = selected && `${selected.last_day} ${selected.status} ${selected.problem} ${fills}`;
   useEffect(() => {
     if (!id) return setDetail(null);
     let stale = false;
@@ -44,13 +48,16 @@ export default function StrategiesPage() {
     };
   }, [id, version]);
 
-  async function act(action: "pause" | "resume" | "stop" | "delete") {
+  const act = (action: "pause" | "resume" | "stop" | "delete") =>
+    change((id) => (action === "delete" ? Api.deleteStrategy(id) : Api.controlStrategy(id, action)));
+
+  async function change(send: (id: string) => Promise<StrategyRunDetail | void>) {
     if (!id) return;
     setBusy(true);
     try {
-      if (action === "delete") await Api.deleteStrategy(id);
-      else setDetail(await Api.controlStrategy(id, action));
-      await runs.refresh();
+      const updated = await send(id);
+      if (updated) setDetail(updated);
+      await Promise.all([runs.refresh(), suggestions.refresh()]);
     } catch (e) {
       toast({ tone: "danger", title: "That didn't work", body: message(e) });
     } finally {
@@ -63,6 +70,7 @@ export default function StrategiesPage() {
       <PageHeader title="Strategies">
         <StrategyTabs />
       </PageHeader>
+      <SuggestionsPanel suggestions={suggestions.data ?? []} byKey={byKey} onChanged={suggestions.refresh} />
       {!runs.data ? (
         <Panel>
           {runs.error ? (
@@ -87,7 +95,15 @@ export default function StrategiesPage() {
         <div className="grid items-start gap-[var(--gap)] xl:grid-cols-[23rem_minmax(0,1fr)]">
           <RunList runs={runs.data} current={id} byKey={byKey} onPick={setPicked} />
           {detail && detail.id === id ? (
-            <RunDetail key={detail.id} run={detail} template={byKey(detail.strategy)} busy={busy} onAction={act} />
+            <RunDetail
+              key={detail.id}
+              run={detail}
+              template={byKey(detail.strategy)}
+              suggestions={mine}
+              busy={busy}
+              onAction={act}
+              onBudget={(budget) => change((id) => Api.setLiveBudget(id, budget))}
+            />
           ) : (
             <Panel>
               {error ? (

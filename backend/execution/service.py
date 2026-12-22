@@ -84,6 +84,8 @@ class OrderInput:
     client_order_id: str | None = None
     connection_id: str | None = None
     product: Product = Product.DELIVERY
+    # The user who approved this exact order. Only backend/execution/approvals.py sets it.
+    approved_by: str | None = None
 
 
 def default_connection(session: Session, workspace_id: str) -> BrokerConnection:
@@ -131,7 +133,7 @@ class ExecutionService:
         self.rt = runtime
 
     # -- submit ---------------------------------------------------------------------------
-    def _order_quote(self, connection_id: str | None, workspace_id: str, symbol: str) -> Quote | None:
+    def fresh_quote(self, connection_id: str | None, workspace_id: str, symbol: str) -> Quote | None:
         """A fresh live price, fetched before the order's database transaction opens: fetching may
         write the data-allowance count, and that must not wait on our own open transaction."""
         with session_scope(self.rt.session_factory) as s:
@@ -148,7 +150,7 @@ class ExecutionService:
 
     def submit(self, workspace_id: str, actor_id: str | None, data: OrderInput) -> Order:
         symbol = data.symbol.strip().upper()
-        quote = self._order_quote(data.connection_id, workspace_id, symbol)
+        quote = self.fresh_quote(data.connection_id, workspace_id, symbol)
         with session_scope(self.rt.session_factory) as s:
             if data.client_order_id:
                 existing = s.scalars(
@@ -167,10 +169,9 @@ class ExecutionService:
             if conn is None or conn.workspace_id != workspace_id:
                 raise OrderError("Unknown broker connection", 404)
             live = conn.mode == ExecutionMode.LIVE.value
-            if live and data.origin.is_automated:
-                # FYERS' API terms (clause 6) don't allow unattended live trading. Strategy and agent
-                # orders will need a person to approve each one; until approvals exist they're refused.
-                raise OrderError("Automated orders can't go live until approvals are built. Use paper.", 403)
+            if live and data.origin.is_automated and not data.approved_by:
+                # FYERS' API terms (clause 6) don't allow unattended live trading.
+                raise OrderError("A strategy's order can only go live after you approve it", 403)
             instrument = s.scalars(select(Instrument).where(Instrument.symbol == symbol)).first()
             if instrument is None:
                 raise OrderError(f"Unknown instrument {symbol}", 404)
@@ -316,7 +317,7 @@ class ExecutionService:
         with session_scope(self.rt.session_factory) as s:
             existing = self._own(s, workspace_id, order_id)
             connection_id, symbol = existing.connection_id, existing.symbol
-        quote = self._order_quote(connection_id, workspace_id, symbol)
+        quote = self.fresh_quote(connection_id, workspace_id, symbol)
         with session_scope(self.rt.session_factory) as s:
             order = self._own(s, workspace_id, order_id)
             if order.status not in (OrderStatus.OPEN.value, OrderStatus.PARTIALLY_FILLED.value):
