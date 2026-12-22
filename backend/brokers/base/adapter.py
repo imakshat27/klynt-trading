@@ -89,6 +89,11 @@ class BrokerPosition:
     quantity: Decimal  # signed; negative = short
     average_price: Decimal
     realized_pnl: Decimal
+    # What a broker knows about today, for "Today's P&L" (None = it doesn't say).
+    start_quantity: Decimal | None = None  # held at the start of the trading day
+    day_quantity: Decimal = Decimal(0)  # net bought (+) or sold (-) today
+    day_value: Decimal = Decimal(0)  # sum of quantity x price of today's net trades
+    day_realized: Decimal = Decimal(0)  # profit booked on shares both bought and sold today
 
 
 @dataclass(frozen=True)
@@ -107,6 +112,10 @@ class AccountInfo:
 
 
 class BrokerAdapter(ABC):
+    # True when get_positions() fills start_quantity and the day_* fields, so "Today" can come
+    # from prices. Otherwise it is account value now minus account value at the open.
+    reports_day_trades: bool = False
+
     @abstractmethod
     def connect(self) -> None: ...
 

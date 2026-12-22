@@ -129,18 +129,30 @@ def merge_positions(holdings: list[dict], positions: list[dict]) -> list[BrokerP
     """One row per stock: what you held at the start of the day plus today's net change.
 
     FYERS reports delivery holdings (`start_quantity` = quantity at the start of the day) and
-    today's positions (`quantity` = net bought minus sold today, any product) separately.
+    today's positions (`quantity` = net bought minus sold today, any product) separately. Both
+    are kept on the row, so the portfolio can tell price moves from money spent on buys.
     """
     rows: dict[str, dict] = {}
+
+    def row(item: dict) -> dict:
+        return rows.setdefault(item["symbol"], {"exchange": item["exchange"], "qty": ZERO, "cost": ZERO,
+                                                "realized": ZERO, "start": ZERO, "day_qty": ZERO,
+                                                "day_value": ZERO, "day_realized": ZERO})
+
     for h in holdings:
-        r = rows.setdefault(h["symbol"], {"exchange": h["exchange"], "qty": ZERO, "cost": ZERO, "realized": ZERO})
+        r = row(h)
         qty = h.get("start_quantity", h["quantity"])
         r["qty"] += qty
+        r["start"] += qty
         r["cost"] += qty * h["average_price"]
     for p in positions:
-        r = rows.setdefault(p["symbol"], {"exchange": p["exchange"], "qty": ZERO, "cost": ZERO, "realized": ZERO})
+        r = row(p)
         r["realized"] += p["realized_pnl"]
         net = p["quantity"]
+        r["day_qty"] += net
+        r["day_value"] += net * p["average_price"]
+        if net >= 0:  # selling holdings books profit against their old cost, not today's
+            r["day_realized"] += p["realized_pnl"]
         if net > 0 and r["qty"] >= 0:  # adding to a long: blend the prices
             r["cost"] += net * p["average_price"]
         elif r["qty"] == 0:
@@ -152,11 +164,15 @@ def merge_positions(holdings: list[dict], positions: list[dict]) -> list[BrokerP
     for symbol, r in rows.items():
         avg = (r["cost"] / r["qty"]) if r["qty"] else ZERO
         out.append(BrokerPosition(symbol=symbol, exchange=r["exchange"], quantity=r["qty"],
-                                  average_price=avg.quantize(Decimal("0.0001")), realized_pnl=r["realized"]))
+                                  average_price=avg.quantize(Decimal("0.0001")), realized_pnl=r["realized"],
+                                  start_quantity=r["start"], day_quantity=r["day_qty"],
+                                  day_value=r["day_value"], day_realized=r["day_realized"]))
     return out
 
 
 class FyersBroker(BrokerAdapter):
+    reports_day_trades = True  # FYERS' balances lag behind buys, so "Today" comes from prices
+
     def __init__(self, session_factory, http, connection_id: str, market: FyersMarket) -> None:
         self.session_factory, self.http, self.connection_id, self.market = session_factory, http, connection_id, market
 
