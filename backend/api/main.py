@@ -16,6 +16,7 @@ from redis.exceptions import RedisError
 from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 
+from backend.api.backtest_routes import router as backtest_router
 from backend.api.history_routes import router as history_router
 from backend.api.routes import router
 from backend.brokers.base.adapter import BrokerError
@@ -151,6 +152,7 @@ def create_app(runtime: Runtime | None = None, *, run_market_loop: bool | None =
     app.router.routes.extend(stream_router.routes)
     app.router.routes.extend(fyers_router.routes)
     app.router.routes.extend(history_router.routes)
+    app.router.routes.extend(backtest_router.routes)
 
     @app.exception_handler(BrokerError)
     async def broker_unavailable(_request, exc: BrokerError):
