@@ -20,6 +20,7 @@ from backend.api.backtest_routes import router as backtest_router
 from backend.api.history_routes import router as history_router
 from backend.api.routes import router
 from backend.api.strategy_routes import router as strategy_router
+from backend.api.suggestion_routes import router as suggestion_router
 from backend.brokers.base.adapter import BrokerError
 from backend.brokers.fyers.instruments import sync_instruments
 from backend.brokers.fyers.routes import router as fyers_router
@@ -164,6 +165,7 @@ def create_app(runtime: Runtime | None = None, *, run_market_loop: bool | None =
     app.router.routes.extend(history_router.routes)
     app.router.routes.extend(backtest_router.routes)
     app.router.routes.extend(strategy_router.routes)
+    app.router.routes.extend(suggestion_router.routes)
 
     @app.exception_handler(BrokerError)
     async def broker_unavailable(_request, exc: BrokerError):
