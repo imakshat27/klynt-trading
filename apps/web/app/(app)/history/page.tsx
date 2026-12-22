@@ -6,12 +6,9 @@ import { PageHeader } from "@/components/app-shell";
 import { Metric } from "@/components/market";
 import { Button, Empty, Input, Panel, PillGroup, useToast } from "@/components/ui";
 import { Api, ApiError } from "@/lib/api";
-import { fmtPrice, fmtQty } from "@/lib/format";
+import { fmtDay, fmtPrice, fmtQty } from "@/lib/format";
 import { usePoll } from "@/lib/hooks";
 import type { DailyBar, PriceHistory } from "@/lib/types";
-
-const day = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" });
-const fmtDay = (iso: string | null | undefined) => (iso ? day.format(new Date(`${iso}T00:00:00`)) : "—");
 
 export default function PriceHistoryPage() {
   // Poll fast while an import runs so the progress bar moves; slowly otherwise.
@@ -205,7 +202,8 @@ function BarsView({ symbol, bars }: { symbol: string; bars: DailyBar[] }) {
         <path d={path} fill="none" strokeWidth={1.5} vectorEffect="non-scaling-stroke" className={up ? "stroke-up" : "stroke-down"} />
       </svg>
       <p className="text-[0.8125rem] text-muted">
-        {fmtQty(bars.length)} trading days from {fmtDay(first.date)} to {fmtDay(last.date)}.
+        {fmtQty(bars.length)} trading days from {fmtDay(first.date)} to {fmtDay(last.date)}. Prices before a stock split or bonus
+        issue are scaled down to match today&apos;s shares.
       </p>
     </div>
   );

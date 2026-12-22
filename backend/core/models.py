@@ -276,3 +276,24 @@ class PriceHistoryDay(Base):
     rows: Mapped[int] = mapped_column(Integer, default=0)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     fetched_at: Mapped[datetime] = _created()
+
+
+class Backtest(Base):
+    """One finished backtest. The settings and strategy version are kept with the result, so an
+    old result can always be explained and run again."""
+
+    __tablename__ = "backtests"
+
+    id: Mapped[str] = _id("bt")
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    created_at: Mapped[datetime] = _created()
+    strategy: Mapped[str] = mapped_column(String(40))
+    strategy_version: Mapped[int] = mapped_column(Integer)
+    params: Mapped[dict] = mapped_column(JSON)
+    symbol: Mapped[str] = mapped_column(String(40))
+    start_date: Mapped[str] = mapped_column(String(10))
+    end_date: Mapped[str] = mapped_column(String(10))
+    capital: Mapped[Decimal] = mapped_column(Money)
+    slippage_pct: Mapped[Decimal] = mapped_column(Money)
+    summary: Mapped[dict] = mapped_column(JSON)  # the headline numbers, for the list
+    detail: Mapped[dict] = mapped_column(JSON)  # daily curve, trades, adjustments and warnings

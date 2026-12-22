@@ -7,6 +7,9 @@
 
 import type {
   AuditEvent,
+  Backtest,
+  BacktestDetail,
+  BacktestInput,
   Brokers,
   Candle,
   DailyBar,
@@ -24,6 +27,7 @@ import type {
   Quote,
   RiskPolicy,
   RiskViolation,
+  StrategyTemplate,
   SystemHealth,
   Watchlist,
 } from "./types";
@@ -137,5 +141,12 @@ export const Api = {
   priceHistory: () => api<PriceHistory>(`${v1}/history`),
   importHistory: (years: number) => api<PriceHistory>(`${v1}/history/import`, { method: "POST", json: { years } }),
   stopHistoryImport: () => api<HistoryImportJob>(`${v1}/history/import/stop`, { method: "POST" }),
-  dailyBars: (symbol: string) => api<DailyBar[]>(`${v1}/history/bars?${new URLSearchParams({ symbol })}`),
+  dailyBars: (symbol: string) => api<DailyBar[]>(`${v1}/history/bars?${new URLSearchParams({ symbol, adjusted: "true" })}`),
+  storedSymbols: (q: string) => api<string[]>(`${v1}/history/symbols?${new URLSearchParams({ q })}`),
+
+  strategyTemplates: () => api<StrategyTemplate[]>(`${v1}/strategies/templates`),
+  runBacktest: (body: BacktestInput) => api<BacktestDetail>(`${v1}/backtests`, { method: "POST", json: body }),
+  backtests: (limit = 20) => api<Backtest[]>(`${v1}/backtests?limit=${limit}`),
+  backtest: (id: string) => api<BacktestDetail>(`${v1}/backtests/${id}`),
+  deleteBacktest: (id: string) => api<void>(`${v1}/backtests/${id}`, { method: "DELETE" }),
 };

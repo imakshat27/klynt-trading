@@ -21,6 +21,7 @@ const TABS = [
   { href: "/terminal", label: "Terminal" },
   { href: "/orders", label: "Orders" },
   { href: "/portfolio", label: "Portfolio" },
+  { href: "/backtest", label: "Backtest" },
   { href: "/risk", label: "Risk" },
   { href: "/activity", label: "Activity" },
 ];
@@ -81,7 +82,7 @@ export function TopBar() {
                   href={t.href}
                   aria-current={active ? "page" : undefined}
                   className={cx(
-                    "rounded-full px-3.5 py-1.5 text-[0.8125rem] font-semibold whitespace-nowrap transition-colors",
+                    "rounded-full px-3 py-1.5 text-[0.8125rem] 2xl:px-3.5 font-semibold whitespace-nowrap transition-colors",
                     active ? "layer-lift text-text" : "text-muted hover:text-text",
                   )}
                 >
@@ -96,13 +97,13 @@ export function TopBar() {
           <div className="ml-auto flex items-center gap-2">
             <SymbolSearch
               hotkey
-              className="hidden w-56 xl:block"
+              className="hidden w-40 min-[1360px]:block 2xl:w-56"
               onPick={(i) => router.push(`/terminal?s=${encodeURIComponent(i.symbol)}`)}
             />
             <Button
               size="sm"
               tone="ghost"
-              className="size-9 !px-0"
+              className="size-9 !px-0 max-2xl:hidden" // the View menu has it too
               onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
               aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
               title={theme === "dark" ? "Light theme" : "Dark theme"}

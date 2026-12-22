@@ -43,6 +43,13 @@ export const trend = (v: string | number | null | undefined): "up" | "down" | "f
   return n > 0 ? "up" : n < 0 ? "down" : "flat";
 };
 
+const dayFmt = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" });
+/** A trading date such as "2026-12-18", which has no time or time zone. */
+export const fmtDay = (iso: string | null | undefined) => (iso ? dayFmt.format(new Date(`${iso}T00:00:00`)) : "—");
+const share = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 1 });
+/** A percentage that isn't a change, such as a win rate: "58%", no sign. */
+export const plainPct = (v: number | null | undefined) =>
+  v === null || v === undefined || !Number.isFinite(v) ? "—" : `${share.format(v)}%`;
 export const time = (iso: string) => timeIst.format(new Date(iso));
 export const dateTime = (iso: string) => dateTimeIst.format(new Date(iso));
 
