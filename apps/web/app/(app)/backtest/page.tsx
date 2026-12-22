@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { PageHeader } from "@/components/app-shell";
 import { BacktestResult, describeParams } from "@/components/backtest/result";
+import { StrategyTabs } from "@/components/strategies/tabs";
 import { Button, cx, Empty, Field, Input, Panel, PillGroup, useToast } from "@/components/ui";
 import { Api, ApiError } from "@/lib/api";
 import { fmtDay, fmtPct, trend } from "@/lib/format";
@@ -55,7 +56,9 @@ export default function BacktestPage() {
   const ready = templates.data && history.data;
   return (
     <>
-      <PageHeader title="Backtest" />
+      <PageHeader title="Strategies">
+        <StrategyTabs />
+      </PageHeader>
       {!ready ? (
         <Panel>
           {loadError ? (

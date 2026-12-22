@@ -16,12 +16,12 @@ import { Pnl } from "./market";
 import { SymbolSearch } from "./symbol-search";
 import { Button, ConfirmDialog, cx, Menu, MenuItem, MenuLabel, Tag, useToast } from "./ui";
 
-const TABS = [
+const TABS: { href: string; label: string; also?: string }[] = [
   { href: "/overview", label: "Overview" },
   { href: "/terminal", label: "Terminal" },
   { href: "/orders", label: "Orders" },
   { href: "/portfolio", label: "Portfolio" },
-  { href: "/backtest", label: "Backtest" },
+  { href: "/strategies", label: "Strategies", also: "/backtest" },
   { href: "/risk", label: "Risk" },
   { href: "/activity", label: "Activity" },
 ];
@@ -75,7 +75,7 @@ export function TopBar() {
           {/* Navigation is a groove with the current page raised out of it. */}
           <nav aria-label="Main" className="hidden items-center gap-0.5 overflow-x-auto rounded-full layer-well p-1 md:flex">
             {TABS.map((t) => {
-              const active = pathname === t.href || pathname.startsWith(`${t.href}/`);
+              const active = pathname === t.href || pathname === t.also || pathname.startsWith(`${t.href}/`);
               return (
                 <Link
                   key={t.href}

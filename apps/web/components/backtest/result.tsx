@@ -6,6 +6,7 @@ import { cx, Empty, Panel, Tag } from "@/components/ui";
 import { fmtDay, fmtPct, fmtPrice, fmtQty, money, num, plainPct, trend } from "@/lib/format";
 import type { BacktestDetail, BacktestTrade, StrategyTemplate } from "@/lib/types";
 
+import { RunOnPaper } from "../strategies/run-on-paper";
 import { EquityChart } from "./equity-chart";
 
 const tone = { up: "text-up", down: "text-down", flat: "text-muted" } as const;
@@ -15,7 +16,7 @@ const ratio = (v: number | null) => (v === null ? "—" : v.toFixed(2));
 export function describeParams(t: StrategyTemplate | undefined, params: Record<string, number>) {
   if (!t) return "";
   const text = t.params
-    .map((p) => `${p.label.toLowerCase()} ${params[p.key]}${p.unit === "%" ? "%" : p.unit ? ` ${p.unit}` : ""}`)
+    .map((p) => `${p.label.replace(/^[A-Z](?=[a-z ])/, (c) => c.toLowerCase())} ${params[p.key]}${p.unit === "%" ? "%" : p.unit ? ` ${p.unit}` : ""}`)
     .join(", ");
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
@@ -25,7 +26,12 @@ export function BacktestResult({ run, template }: { run: BacktestDetail; templat
   const ahead = num(s.final) - num(s.benchmark_final);
   return (
     <div className="flex min-w-0 flex-col gap-[var(--gap)]">
-      <Panel title={`${template?.name ?? run.strategy} on ${run.symbol}`} actions={<Tag tone="paper">Simulated</Tag>}>
+      <Panel title={`${template?.name ?? run.strategy} on ${run.symbol}`} actions={
+          <>
+            <Tag tone="paper">Simulated</Tag>
+            <RunOnPaper run={run} name={template?.name ?? run.strategy} />
+          </>
+        }>
         <p className="text-[0.8125rem] text-muted">
           {describeParams(template, run.params)}. {fmtDay(run.start_date)} to {fmtDay(run.end_date)}.
         </p>
