@@ -27,7 +27,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
 import httpx
-from sqlalchemy import delete, func, select
+from sqlalchemy import case, delete, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from backend.core.database import session_scope, utcnow
@@ -161,6 +161,27 @@ def bars_for(session: Session, symbol: str, start: date | None = None, end: date
     if end:
         q = q.where(DailyBar.trading_date <= end.isoformat())
     return list(session.scalars(q.order_by(DailyBar.trading_date)))
+
+
+def to_bars(rows: list[DailyBar]) -> list[Bar]:
+    return [Bar(symbol=r.symbol, trading_date=date.fromisoformat(r.trading_date), open=r.open, high=r.high,
+                low=r.low, close=r.close, volume=r.volume) for r in rows]
+
+
+def symbols_like(session: Session, q: str, limit: int = 12) -> list[str]:
+    """Stocks with stored prices on the latest day whose ticker starts with, then contains, `q`."""
+    last = coverage_end(session)
+    if not last:
+        return []
+    q = q.upper()
+    return list(session.scalars(
+        select(DailyBar.symbol).where(DailyBar.trading_date == last, DailyBar.symbol.contains(q, autoescape=True))
+        .order_by(case((DailyBar.symbol == q, 0), (DailyBar.symbol.startswith(q, autoescape=True), 1), else_=2),
+                  DailyBar.symbol).limit(limit)))
+
+
+def coverage_end(session: Session) -> str | None:
+    return session.scalar(select(func.max(PriceHistoryDay.trading_date)).where(PriceHistoryDay.status == IMPORTED))
 
 
 @dataclass

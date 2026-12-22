@@ -3,7 +3,8 @@
     GET  /api/v1/history              what is stored, and the import in progress
     POST /api/v1/history/import       fetch a range of past days (runs in the background)
     POST /api/v1/history/import/stop  stop after the current day
-    GET  /api/v1/history/bars         one stock's daily bars
+    GET  /api/v1/history/bars         one stock's daily bars (adjusted=true corrects for splits)
+    GET  /api/v1/history/symbols      stocks with stored prices, by ticker
 """
 
 from __future__ import annotations
@@ -20,7 +21,14 @@ from backend.audit.log import audit
 from backend.core.database import utcnow
 from backend.core.domain import ActorType
 from backend.core.runtime import Runtime
-from backend.market_data.history import bars_for, coverage, published_through
+from backend.market_data.adjust import adjust
+from backend.market_data.history import (
+    bars_for,
+    coverage,
+    published_through,
+    symbols_like,
+    to_bars,
+)
 
 router = APIRouter(prefix="/api/v1/history", tags=["history"])
 
@@ -87,6 +95,16 @@ def stop_import(runtime: Runtime = Depends(get_runtime), _: Principal = Depends(
 
 @router.get("/bars", response_model=list[BarOut])
 def daily_bars(symbol: str = Query(min_length=1, max_length=40), start: date | None = None, end: date | None = None,
-               session: Session = Depends(get_session), _: Principal = Depends(current_user)) -> list[BarOut]:
-    return [BarOut(date=b.trading_date, open=b.open, high=b.high, low=b.low, close=b.close, volume=b.volume)
-            for b in bars_for(session, symbol, start, end)]
+               adjusted: bool = False, session: Session = Depends(get_session),
+               _: Principal = Depends(current_user)) -> list[BarOut]:
+    bars = to_bars(bars_for(session, symbol, start, end))
+    if adjusted:
+        bars = adjust(bars).bars
+    return [BarOut(date=b.trading_date.isoformat(), open=b.open, high=b.high, low=b.low, close=b.close, volume=b.volume)
+            for b in bars]
+
+
+@router.get("/symbols", response_model=list[str])
+def stored_symbols(q: str = Query(min_length=1, max_length=40), session: Session = Depends(get_session),
+                   _: Principal = Depends(current_user)) -> list[str]:
+    return symbols_like(session, q.strip())
