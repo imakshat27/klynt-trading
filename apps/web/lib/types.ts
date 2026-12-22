@@ -276,3 +276,81 @@ export interface DailyBar {
   close: string;
   volume: number;
 }
+
+export interface StrategyParam {
+  key: string;
+  label: string;
+  default: number;
+  min: number;
+  max: number;
+  help: string;
+  unit: string;
+  whole: boolean;
+}
+
+export interface StrategyTemplate {
+  key: string;
+  name: string;
+  summary: string;
+  idea: string;
+  weakness: string;
+  params: StrategyParam[];
+}
+
+export interface BacktestInput {
+  strategy: string;
+  params: Record<string, number>;
+  symbol: string;
+  start: string;
+  end: string;
+  capital: string;
+  slippage_pct: string;
+}
+
+export interface Backtest {
+  id: string;
+  created_at: string;
+  strategy: string;
+  params: Record<string, number>;
+  symbol: string;
+  start_date: string;
+  end_date: string;
+  capital: string;
+  slippage_pct: string;
+  summary: {
+    final: string;
+    benchmark_final: string;
+    total_costs: string;
+    trades: number;
+    open_trade: boolean;
+    return_pct: number;
+    benchmark_return_pct: number;
+    annual_return_pct: number | null;
+    max_drawdown_pct: number;
+    benchmark_max_drawdown_pct: number;
+    win_rate_pct: number | null;
+    profit_factor: number | null;
+    sharpe: number | null;
+    time_invested_pct: number;
+  };
+}
+
+export interface BacktestTrade {
+  entry_date: string;
+  entry_price: string;
+  quantity: number;
+  exit_date: string | null;
+  exit_price: string | null;
+  costs: string;
+  pnl: string;
+  return_pct: number;
+  days: number;
+}
+
+export interface BacktestDetail extends Backtest {
+  /** [date, strategy value, buy-and-hold value, % below the highest value so far] */
+  curve: [string, number, number, number][];
+  trades: BacktestTrade[];
+  adjustments: { date: string; ratio: string }[];
+  warnings: string[];
+}
