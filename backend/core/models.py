@@ -297,3 +297,69 @@ class Backtest(Base):
     slippage_pct: Mapped[Decimal] = mapped_column(Money)
     summary: Mapped[dict] = mapped_column(JSON)  # the headline numbers, for the list
     detail: Mapped[dict] = mapped_column(JSON)  # daily curve, trades, adjustments and warnings
+
+
+# --- Strategies running on paper (Phase 2) -------------------------------------------------
+
+
+class StrategyRun(Base):
+    """A strategy trading pretend money at real daily prices. Everything needed to carry on is
+    here, saved with each finished day, so a restart loses nothing."""
+
+    __tablename__ = "strategy_runs"
+
+    id: Mapped[str] = _id("run")
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    created_at: Mapped[datetime] = _created()
+    strategy: Mapped[str] = mapped_column(String(40))
+    strategy_version: Mapped[int] = mapped_column(Integer)
+    params: Mapped[dict] = mapped_column(JSON)
+    symbol: Mapped[str] = mapped_column(String(40))
+    capital: Mapped[Decimal] = mapped_column(Money)
+    slippage_pct: Mapped[Decimal] = mapped_column(Money)
+    status: Mapped[str] = mapped_column(String(12), index=True)  # running | paused | stopping | stopped
+    # [{"from": "2026-12-23", "active": true}, ...]: whether it trades on a given day. Days are
+    # processed in the evening, so a pause must not reach back to a morning already traded.
+    schedule: Mapped[list] = mapped_column(JSON)
+    stop_from: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    prices_from: Mapped[str] = mapped_column(String(10))  # first day the indicators are fed
+    last_day: Mapped[str] = mapped_column(String(10))  # last market day processed
+    last_price_day: Mapped[str] = mapped_column(String(10))  # last day this stock traded
+    last_close: Mapped[Decimal] = mapped_column(Money)
+    equity: Mapped[Decimal] = mapped_column(Money)
+    benchmark: Mapped[Decimal] = mapped_column(Money)
+    book: Mapped[dict] = mapped_column(JSON)  # cash, position, waiting order, buy-and-hold shares
+    problem: Mapped[str | None] = mapped_column(Text, nullable=True)  # why it isn't moving forward
+
+
+class StrategyRunDay(Base):
+    """One finished day of a run: what it was worth, what the strategy answered, and why. The
+    primary key means a day can never be processed twice."""
+
+    __tablename__ = "strategy_run_days"
+
+    run_id: Mapped[str] = mapped_column(ForeignKey("strategy_runs.id", ondelete="CASCADE"), primary_key=True)
+    trading_date: Mapped[str] = mapped_column(String(10), primary_key=True)
+    close: Mapped[Decimal] = mapped_column(Money)
+    equity: Mapped[Decimal] = mapped_column(Money)
+    benchmark: Mapped[Decimal] = mapped_column(Money)
+    signal: Mapped[str] = mapped_column(String(4))
+    note: Mapped[str] = mapped_column(Text)
+    active: Mapped[bool] = mapped_column(Boolean)
+
+
+class StrategyRunEvent(Base):
+    """Something that happened to a run: a trade, an order that couldn't fill, a pause, a split."""
+
+    __tablename__ = "strategy_run_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    run_id: Mapped[str] = mapped_column(ForeignKey("strategy_runs.id", ondelete="CASCADE"), index=True)
+    trading_date: Mapped[str] = mapped_column(String(10))
+    created_at: Mapped[datetime] = _created()
+    kind: Mapped[str] = mapped_column(String(16))
+    quantity: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    price: Mapped[Decimal | None] = mapped_column(Money, nullable=True)
+    charges: Mapped[Decimal | None] = mapped_column(Money, nullable=True)
+    pnl: Mapped[Decimal | None] = mapped_column(Money, nullable=True)
+    detail: Mapped[str] = mapped_column(Text, default="")

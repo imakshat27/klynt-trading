@@ -15,6 +15,12 @@ from backend.strategies.indicators import Bollinger, Cross, Ema, Rsi, Sma
 _CROSS = {1: Signal.BUY, -1: Signal.SELL, 0: Signal.HOLD}
 
 
+def _versus(a_name: str, a: float | None, b_name: str, b: float | None) -> str:
+    if a is None or b is None:
+        return ""
+    return f"{a_name} {a:,.2f} is {'above' if a > b else 'below' if a < b else 'equal to'} the {b_name}, {b:,.2f}"
+
+
 class _Crossover(Strategy):
     average: type[Sma] | type[Ema]
 
@@ -27,7 +33,9 @@ class _Crossover(Strategy):
 
     def on_bar(self, bar: Bar, holding: bool) -> Signal:
         c = float(bar.close)
-        return _CROSS[self.cross.update(self.fast.update(c), self.slow.update(c))]
+        fast, slow = self.fast.update(c), self.slow.update(c)
+        self.note = _versus("Fast average", fast, "slow average", slow)
+        return _CROSS[self.cross.update(fast, slow)]
 
 
 class SmaCrossover(_Crossover):
@@ -83,6 +91,7 @@ class RsiReversal(Strategy):
         rsi = self.rsi.update(float(bar.close))
         if rsi is None:
             return Signal.HOLD
+        self.note = f"RSI {rsi:.1f}"
         if holding:
             return Signal.SELL if rsi > self.p["exit"] else Signal.HOLD
         return Signal.BUY if rsi < self.p["entry"] else Signal.HOLD
@@ -116,7 +125,9 @@ class MacdCrossover(Strategy):
         if fast is None or slow is None:
             return Signal.HOLD
         macd = fast - slow
-        return _CROSS[self.cross.update(macd, self.signal.update(macd))]
+        signal = self.signal.update(macd)
+        self.note = _versus("MACD", macd, "signal line", signal)
+        return _CROSS[self.cross.update(macd, signal)]
 
 
 class BollingerReversal(Strategy):
@@ -141,6 +152,7 @@ class BollingerReversal(Strategy):
         if bands is None:
             return Signal.HOLD
         lower, middle, _ = bands
+        self.note = f"Close {c:,.2f}, lower band {lower:,.2f}, average {middle:,.2f}"
         if holding:
             return Signal.SELL if c > middle else Signal.HOLD
         return Signal.BUY if c < lower else Signal.HOLD
@@ -167,6 +179,7 @@ class Momentum(Strategy):
         if len(self.closes) < self.closes.maxlen:
             return Signal.HOLD
         gain = (self.closes[-1] / self.closes[0] - 1) * 100
+        self.note = f"{gain:+.1f}% over {self.p['lookback']} days"
         if holding:
             return Signal.SELL if gain < 0 else Signal.HOLD
         return Signal.BUY if gain >= self.p["threshold"] else Signal.HOLD
@@ -193,6 +206,7 @@ class MeanReversion(Strategy):
         avg = self.sma.update(c)
         if avg is None:
             return Signal.HOLD
+        self.note = f"Close {c:,.2f} is {(c / avg - 1) * 100:+.1f}% from its average, {avg:,.2f}"
         if holding:
             return Signal.SELL if c >= avg else Signal.HOLD
         return Signal.BUY if c <= avg * (1 - self.p["deviation"] / 100) else Signal.HOLD

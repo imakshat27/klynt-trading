@@ -1,7 +1,7 @@
 # Backtesting
 
 A backtest replays past prices through a strategy as if it had been running then, and reports
-what would have happened. Open **Backtest** in the top bar. It needs stored prices first: see
+what would have happened. Open **Strategies**, then **Backtest**. It needs stored prices first: see
 [price-history.md](price-history.md).
 
 A good backtest doesn't mean a strategy will make money. A bad one is a cheap way to find out.
@@ -23,7 +23,7 @@ Klynt doesn't store.
 
 A strategy (`backend/strategies/base.py`) gets one finished day at a time and answers BUY, SELL or
 HOLD. It has no broker, no credentials and no say over order size. The backtester acts on its
-answers with pretend money; a paper runner can act on the same answers later.
+answers with pretend money, and so does a [paper run](paper-strategies.md).
 
 ## What keeps the result honest
 

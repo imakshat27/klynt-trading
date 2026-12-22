@@ -16,29 +16,16 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from math import sqrt
 
+from backend.backtesting.book import ZERO, Book, Outcome, Trade, affordable, paise
 from backend.backtesting.costs import PAISA, charges
 from backend.market_data.history import Bar
 from backend.strategies.base import Signal, Strategy
 
-ZERO = Decimal(0)
 TRADING_DAYS = 252
 LARGE_ORDER = Decimal("0.01")  # of the day's volume: beyond this an order would move the price
-
-
-@dataclass
-class Trade:
-    entry_date: date
-    entry_price: Decimal
-    quantity: int
-    costs: Decimal
-    exit_date: date | None = None  # None: still held when the backtest ended
-    exit_price: Decimal | None = None
-    pnl: Decimal = ZERO  # after all charges; for an open trade, valued at the last close
-    return_pct: float = 0.0
-    days: int = 0
 
 
 @dataclass(frozen=True)
@@ -64,25 +51,11 @@ class Result:
     stats: dict[str, float | None] = field(default_factory=dict)
 
 
-def affordable(cash: Decimal, price: Decimal) -> int:
-    """The most whole shares `cash` buys once charges are paid."""
-    lo, hi = 0, int(cash / price)
-    while lo < hi:
-        mid = (lo + hi + 1) // 2
-        value = mid * price
-        lo, hi = (mid, hi) if value + charges(value, buy=True) <= cash else (lo, mid - 1)
-    return lo
-
-
-def _paise(x: Decimal) -> Decimal:
-    return x.quantize(PAISA, ROUND_HALF_UP)
-
-
-def _locked(bar: Bar, prev: Bar | None, *, buy: bool) -> bool:
-    """One price all day, moved against us: no sellers at the upper limit, no buyers at the lower."""
-    if prev is None or bar.high != bar.low:
-        return False
-    return bar.open > prev.close if buy else bar.open < prev.close
+def buy_and_hold(bar: Bar, capital: Decimal, slippage: Decimal) -> tuple[int, Decimal]:
+    """The comparison: the same money put in at the first open and left there. (shares, cash left)"""
+    price = paise(bar.open * (1 + slippage)) or PAISA
+    qty = affordable(capital, price)
+    return qty, capital - (qty * price + charges(qty * price, buy=True) if qty else ZERO)
 
 
 def run(bars: Sequence[Bar], strategy: Strategy, *, start: date, capital: Decimal,
@@ -93,79 +66,38 @@ def run(bars: Sequence[Bar], strategy: Strategy, *, start: date, capital: Decima
     if not live:
         raise ValueError("No prices in the chosen period")
 
-    # Buy and hold: the same money, put in on day one and left there.
-    first_price = _paise(live[0].open * (1 + slippage)) or PAISA
-    hold_qty = affordable(capital, first_price)
-    hold_cash = capital - hold_qty * first_price
-    if hold_qty:
-        hold_cash -= charges(hold_qty * first_price, buy=True)
-
-    cash, position = capital, None  # position: the open Trade
-    trades: list[Trade] = []
-    curve: list[Point] = []
-    r = Result(capital, capital, capital, curve, trades, ZERO, 0)
+    hold_qty, hold_cash = buy_and_hold(live[0], capital, slippage)
+    book = Book(capital, slippage)
+    r = Result(capital, capital, capital, [], [], ZERO, 0)
     peak = capital
-    order = Signal.HOLD  # decided after yesterday's close, to fill at today's open
     prev: Bar | None = None
 
     for bar in bars:
         if bar.trading_date >= start:
-            if order is not Signal.HOLD and _locked(bar, prev, buy=order is Signal.BUY):
-                r.delayed_orders += 1  # `order` stays, for tomorrow
-            elif order is Signal.BUY:
-                order = Signal.HOLD
-                price = _paise(bar.open * (1 + slippage)) or PAISA
-                qty = affordable(cash, price)
-                if qty:
-                    fee = charges(qty * price, buy=True)
-                    cash -= qty * price + fee
-                    r.total_costs += fee
-                    r.large_orders += qty > bar.volume * LARGE_ORDER
-                    position = Trade(bar.trading_date, price, qty, fee)
-                    trades.append(position)
-                else:
-                    r.unaffordable += 1
-            elif order is Signal.SELL and position:
-                order = Signal.HOLD
-                price = _paise(bar.open * (1 - slippage)) or PAISA
-                fee = charges(position.quantity * price, buy=False)
-                cash += position.quantity * price - fee
-                r.total_costs += fee
-                r.large_orders += position.quantity > bar.volume * LARGE_ORDER
-                position.costs += fee
-                position.exit_date = bar.trading_date
-                _value(position, price, bar.trading_date)
-                position = None
-
-            equity = _paise(cash + (position.quantity * bar.close if position else ZERO))
+            fill = book.open_day(bar, prev)
+            if fill:
+                r.delayed_orders += fill.outcome is Outcome.WAITING
+                r.unaffordable += fill.outcome is Outcome.TOO_EXPENSIVE
+                r.total_costs += fill.charges
+                if fill.trade:
+                    r.large_orders += fill.trade.quantity > bar.volume * LARGE_ORDER
+                    if fill.outcome is Outcome.BOUGHT:
+                        r.trades.append(fill.trade)
+            equity = book.value(bar.close)
             peak = max(peak, equity)
-            curve.append(Point(bar.trading_date, equity, _paise(hold_cash + hold_qty * bar.close),
-                               float(equity / peak) - 1))
-            r.days_held += position is not None
+            r.curve.append(Point(bar.trading_date, equity, paise(hold_cash + hold_qty * bar.close),
+                                 float(equity / peak) - 1))
+            r.days_held += book.position is not None
         else:
-            order = Signal.HOLD  # nothing trades before the start, so yesterday's signal lapses
-
-        signal = strategy.on_bar(bar, position is not None)
-        wanted = Signal.SELL if position else Signal.BUY
-        if signal is wanted:
-            order = signal
-        elif signal is not Signal.HOLD:
-            order = Signal.HOLD  # the opposite signal cancels an order still waiting
+            book.order = Signal.HOLD  # nothing trades before the start, so yesterday's signal lapses
+        book.decide(strategy.on_bar(bar, book.position is not None))
         prev = bar
 
-    if position:
-        _value(position, live[-1].close, live[-1].trading_date)
-    r.final, r.benchmark_final = curve[-1].equity, curve[-1].benchmark
+    if book.position:
+        book.position.mark(live[-1].close, live[-1].trading_date)
+    r.final, r.benchmark_final = r.curve[-1].equity, r.curve[-1].benchmark
     r.stats = _stats(r)
     return r
-
-
-def _value(t: Trade, price: Decimal, day: date) -> None:
-    if t.exit_date:
-        t.exit_price = price
-    t.pnl = _paise(t.quantity * (price - t.entry_price) - t.costs)
-    t.return_pct = float(t.pnl / (t.quantity * t.entry_price)) * 100
-    t.days = (day - t.entry_date).days
 
 
 def _stats(r: Result) -> dict[str, float | None]:

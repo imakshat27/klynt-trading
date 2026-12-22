@@ -66,6 +66,7 @@ class Strategy(ABC):
         if unknown:
             raise ParamError(f"Unknown setting: {', '.join(sorted(unknown))}")
         self.p: dict[str, float] = {p.key: p.clean(values.get(p.key, p.default)) for p in self.params}
+        self.note = ""  # what the last answer was based on, for the decision log
         self.check()
         self.setup()
 
@@ -82,4 +83,8 @@ class Strategy(ABC):
 
     @abstractmethod
     def on_bar(self, bar: Bar, holding: bool) -> Signal:
-        """Called once per day, after the close, oldest first."""
+        """Called once per day, after the close, oldest first.
+
+        `holding` may change the answer but must not change what the strategy remembers: a paper
+        run rebuilds its indicators after a restart by replaying the past without it. Set
+        `self.note` to the numbers behind the answer."""

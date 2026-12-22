@@ -27,6 +27,9 @@ import type {
   Quote,
   RiskPolicy,
   RiskViolation,
+  StrategyRun,
+  StrategyRunDetail,
+  StrategyRunInput,
   StrategyTemplate,
   SystemHealth,
   Watchlist,
@@ -148,5 +151,11 @@ export const Api = {
   runBacktest: (body: BacktestInput) => api<BacktestDetail>(`${v1}/backtests`, { method: "POST", json: body }),
   backtests: (limit = 20) => api<Backtest[]>(`${v1}/backtests?limit=${limit}`),
   backtest: (id: string) => api<BacktestDetail>(`${v1}/backtests/${id}`),
+  strategyRuns: () => api<StrategyRun[]>(`${v1}/strategies/runs`),
+  strategyRun: (id: string) => api<StrategyRunDetail>(`${v1}/strategies/runs/${id}`),
+  startStrategy: (body: StrategyRunInput) => api<StrategyRunDetail>(`${v1}/strategies/runs`, { method: "POST", json: body }),
+  controlStrategy: (id: string, action: "pause" | "resume" | "stop") =>
+    api<StrategyRunDetail>(`${v1}/strategies/runs/${id}/${action}`, { method: "POST" }),
+  deleteStrategy: (id: string) => api<void>(`${v1}/strategies/runs/${id}`, { method: "DELETE" }),
   deleteBacktest: (id: string) => api<void>(`${v1}/backtests/${id}`, { method: "DELETE" }),
 };

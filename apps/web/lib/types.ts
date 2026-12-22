@@ -354,3 +354,61 @@ export interface BacktestDetail extends Backtest {
   adjustments: { date: string; ratio: string }[];
   warnings: string[];
 }
+
+export interface StrategyRunInput {
+  strategy: string;
+  params: Record<string, number>;
+  symbol: string;
+  capital: string;
+  slippage_pct: string;
+}
+
+export type Signal = "BUY" | "SELL" | "HOLD";
+
+export interface StrategyRun {
+  id: string;
+  created_at: string;
+  strategy: string;
+  params: Record<string, number>;
+  symbol: string;
+  capital: string;
+  status: "running" | "paused" | "stopping" | "stopped";
+  begins: string;
+  last_day: string;
+  last_price_day: string;
+  last_close: string;
+  equity: string;
+  benchmark: string;
+  cash: string;
+  position: { quantity: number; entry_date: string; entry_price: string; pnl: string } | null;
+  next_order: Signal;
+  problem: string | null;
+}
+
+export interface StrategyRunDay {
+  trading_date: string;
+  close: string;
+  equity: string;
+  benchmark: string;
+  drawdown_pct: number;
+  signal: Signal;
+  note: string;
+  active: boolean;
+}
+
+export interface StrategyRunEvent {
+  id: number;
+  trading_date: string;
+  created_at: string;
+  kind: string;
+  quantity: number | null;
+  price: string | null;
+  charges: string | null;
+  pnl: string | null;
+  detail: string;
+}
+
+export interface StrategyRunDetail extends StrategyRun {
+  days: StrategyRunDay[];
+  events: StrategyRunEvent[];
+}

@@ -10,7 +10,8 @@ from decimal import Decimal
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from backend.backtesting.engine import Result, Trade, run
+from backend.backtesting.book import Trade
+from backend.backtesting.engine import Result, run
 from backend.core.models import Backtest, PriceHistoryDay
 from backend.market_data.adjust import Adjusted, adjust
 from backend.market_data.history import IMPORTED, Bar, bars_for, days_to_fetch, to_bars

@@ -19,6 +19,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from backend.api.backtest_routes import router as backtest_router
 from backend.api.history_routes import router as history_router
 from backend.api.routes import router
+from backend.api.strategy_routes import router as strategy_router
 from backend.brokers.base.adapter import BrokerError
 from backend.brokers.fyers.instruments import sync_instruments
 from backend.brokers.fyers.routes import router as fyers_router
@@ -111,13 +112,22 @@ async def _instrument_loop(runtime: Runtime) -> None:
         await asyncio.sleep(6 * 3600)
 
 
-async def _price_history_loop(runtime: Runtime) -> None:
-    """Every half hour, fetch any recent days' NSE prices still missing (after the first import)."""
+def daily_prices_cycle(runtime: Runtime) -> None:
+    """Fetch any recent days' NSE prices still missing (after the first import), then let the
+    strategies running on paper trade through the new days."""
+    try:
+        runtime.history.catch_up(since=runtime.strategies.oldest_day())
+    except Exception:  # days already stored can still be traded
+        logger.exception("Price history catch-up failed; trying again later")
+    runtime.strategies.advance_all()
+
+
+async def _daily_prices_loop(runtime: Runtime) -> None:
     while True:
         try:
-            await asyncio.to_thread(runtime.history.catch_up)
+            await asyncio.to_thread(daily_prices_cycle, runtime)
         except Exception:
-            logger.exception("Price history catch-up failed; trying again later")
+            logger.exception("Strategy runs could not move forward; trying again later")
         await asyncio.sleep(1800)
 
 
@@ -133,7 +143,7 @@ def create_app(runtime: Runtime | None = None, *, run_market_loop: bool | None =
             [quote_payload(q) for q in quotes], source=source)
         rt.start_live_polling = run_loop
         tasks = [asyncio.create_task(_market_loop(rt)), asyncio.create_task(_instrument_loop(rt)),
-                 asyncio.create_task(_price_history_loop(rt))] if run_loop else []
+                 asyncio.create_task(_daily_prices_loop(rt))] if run_loop else []
         yield
         for task in tasks:
             task.cancel()
@@ -153,6 +163,7 @@ def create_app(runtime: Runtime | None = None, *, run_market_loop: bool | None =
     app.router.routes.extend(fyers_router.routes)
     app.router.routes.extend(history_router.routes)
     app.router.routes.extend(backtest_router.routes)
+    app.router.routes.extend(strategy_router.routes)
 
     @app.exception_handler(BrokerError)
     async def broker_unavailable(_request, exc: BrokerError):
