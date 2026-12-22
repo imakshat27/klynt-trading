@@ -20,6 +20,7 @@ from backend.core.domain import ExecutionMode
 from backend.core.models import BrokerConnection
 from backend.market_data.feed import DEMO_INSTRUMENTS, Candle, Quote, SimulatedFeed
 from backend.market_data.history import HistoryImporter
+from backend.strategies.runtime import StrategyRunner
 from backend.streaming.hub import StreamHub
 
 
@@ -52,6 +53,7 @@ class Runtime:
         self.http = httpx.Client(timeout=10, follow_redirects=False,
                                  limits=httpx.Limits(keepalive_expiry=5))  # don't reuse long-idle connections
         self._history = HistoryImporter(session_factory, self.http)
+        self.strategies = StrategyRunner(session_factory)  # paper runs, moved on by each evening's prices
 
     @property
     def history(self) -> HistoryImporter:

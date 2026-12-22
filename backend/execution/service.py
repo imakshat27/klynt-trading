@@ -424,6 +424,8 @@ class ExecutionService:
                 cancelled.append(oid)
             except OrderError as exc:
                 failed.append({"order_id": oid, "error": str(exc)})
+        if engaged:  # paper strategies stay paused until resumed by hand
+            self.rt.strategies.pause_all(workspace_id, actor_id, "Emergency stop")
         return {"engaged": engaged, "cancelled": cancelled, "failed": failed}
 
     # -- helpers --------------------------------------------------------------------------

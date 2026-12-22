@@ -259,11 +259,12 @@ class HistoryImporter:
         with session_scope(self.session_factory) as s:
             save_day(s, day, bars, error)
 
-    def catch_up(self, now: datetime | None = None, lookback_days: int = 7) -> bool:
-        """Fetch the last week's missing days, e.g. each evening after the close.
+    def catch_up(self, now: datetime | None = None, lookback_days: int = 7, since: date | None = None) -> bool:
+        """Fetch the last week's missing days (or further back, from `since`), e.g. each evening.
         Runs only once some history exists: the first import is the user's choice."""
         with session_scope(self.session_factory) as s:
             if not coverage(s)["last_date"]:
                 return False
         end = published_through(now or utcnow())
-        return self.start(end - timedelta(days=lookback_days), end, wait=True)
+        start = end - timedelta(days=lookback_days)
+        return self.start(min(start, since) if since else start, end, wait=True)
